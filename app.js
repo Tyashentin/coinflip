@@ -1,5 +1,5 @@
 // Настройки владельца. Токен бота сюда не вставлять!
-const appLink = ""; // https://t.me/YourBot?startapp
+const appLink = "https://t.me/FlipMyCoinBot?startapp";
 const zone = ""; // ID зоны Monetag для In-App Interstitial
 
 const $ = selector => document.querySelector(selector);

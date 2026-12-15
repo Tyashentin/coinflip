@@ -94,3 +94,21 @@ test("No secrets in errors or setup form",async t=>{
   assert.equal(response.status,502);
   assert.ok(!(await response.text()).includes(env.BOT_TOKEN));
 });
+
+test("Report the configuration issue without printing any values", async () => {
+  for (const [settings,expected] of [
+    [{}, "BOT_TOKEN и SETUP_KEY"],
+    [{BOT_TOKEN: env.BOT_TOKEN}, "не получил SETUP_KEY."],
+    [{SETUP_KEY: env.SETUP_KEY}, "не получил BOT_TOKEN."],
+    [{...env, SETUP_KEY: "short-test"}, "слишком короткий"],
+    [{...env, SETUP_KEY: env.BOT_TOKEN}, "отдельный пароль"]
+  ]) {
+    const result = await worker.fetch(new Request(origin), settings);
+    assert.equal(result.status,503);
+    const html = await result.text();
+    assert.ok(html.includes(expected));
+    for (const value of Object.values(settings)) assert.ok(!html.includes(value));
+    const hook = await worker.fetch(new Request(origin+"/telegram",{method:"POST"}),settings);
+    assert.equal(await hook.text(),"");
+  }
+});

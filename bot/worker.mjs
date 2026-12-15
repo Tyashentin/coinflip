@@ -99,8 +99,23 @@ async function setup(env, origin) {
 export default {
   async fetch(request, env) {
     const {origin, pathname, hostname, protocol} = new URL(request.url);
-    if (!env.BOT_TOKEN || !env.SETUP_KEY || env.SETUP_KEY.length < 20 || env.SETUP_KEY === env.BOT_TOKEN)
-      return page("Добавь в Cloudflare два разных секрета BOT_TOKEN и SETUP_KEY. Для SETUP_KEY нужно минимум 20 символов.", 503);
+    // Только названия настроек и инструкции. Значения остаются в Cloudflare.
+    const missing = ["BOT_TOKEN", "SETUP_KEY"].filter(name =>
+      typeof env[name] !== "string" || !env[name].trim());
+    let problem;
+    if (missing.length)
+      problem = "Worker не получил " + missing.join(" и ") + ". Проверь имена и значения в Production.";
+    else if (env.SETUP_KEY === env.BOT_TOKEN)
+      problem = "Для SETUP_KEY нужен отдельный пароль. Замени его новым случайным паролем.";
+    else if (env.SETUP_KEY.length < 20)
+      problem = "SETUP_KEY слишком короткий. Задай новый пароль длиной от 20 символов.";
+    if (problem) {
+      if (pathname !== "/" || request.method !== "GET") return new Response(null, {status:503});
+      return page(`<p>${problem}</p>
+        <p>Cloudflare → Workers &amp; Pages → coinflip → Settings → Variables and Secrets.</p>
+        <p>Выбери тип Secret, сохрани через Deploy и обнови страницу.</p>
+        <a href="/">Проверить снова</a>`, 503);
+    }
     if (pathname === "/telegram" && request.method === "POST") {
       const header = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
       if (!header || header !== await secret(env.SETUP_KEY)) return new Response(null,{status:403});

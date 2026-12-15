@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CoinFlip</title>
+<link rel="preload" as="image" href="eagle.webp">
+<link rel="preload" as="image" href="tails.webp">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#090b15;color:#f9f8ff;font:16px system-ui,sans-serif}
+main{max-width:520px;margin:auto;min-height:100vh;min-height:100dvh;padding:max(18px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px)) 22px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;text-align:center}
+header,button,.row{display:flex;align-items:center;justify-content:center;gap:10px}
+strong{margin-right:auto;font-size:21px;letter-spacing:-1px}
+strong span{color:#ffda86}
+button{cursor:pointer;border:none;background:#191c2a;color:inherit;border-radius:40px;height:42px;min-width:42px;font:bold 14px system-ui;touch-action:manipulation}
+button:active{scale:.97}
+svg{width:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+[aria-pressed=false]{color:#8990a9;text-decoration:line-through}
+[aria-pressed=false] .waves{display:none}
+[aria-pressed=true] .mute{display:none}
+section{margin:auto 0;padding:22px 0}
+h1{font-size:clamp(28px,5vh,38px);letter-spacing:-1.3px;margin:0}
+p,small,#share{color:#acb2ca;font-weight:500}
+p{margin:8px 0;font-size:15px}
+#stage{--d:min(58vw,31vh,244px);width:100%;height:calc(var(--d) * 1.55);position:relative;background:radial-gradient(ellipse closest-side,#58412f88,transparent),radial-gradient(ellipse closest-side,#23254688,transparent);perspective:900px}
+#stage:active{scale:1}
+#stage:before{content:"";position:absolute;inset:10% auto;width:calc(var(--d)*1.23);height:calc(var(--d)*1.23);border:1px solid #ffdb9720;border-radius:50%;box-shadow:0 0 0 28px #ffffff02}
+#shadow{position:absolute;bottom:5%;width:42%;height:6%;background:radial-gradient(ellipse,#000,transparent 70%)}
+#coin{width:var(--d);height:var(--d);transform-style:preserve-3d;transform:rotateX(13deg) rotateY(-12deg)}
+i{position:absolute;inset:0;border-radius:50%;background:linear-gradient(100deg,#70421b,#e7a84d 15%,#fff1ae 26%,#a35b13 44%,#713606 64%,#ffcd69 84%,#874414)}
+.face{backface-visibility:hidden;background:linear-gradient(138deg,#ab6015,#fff0aa 24%,#f6ba52 53%,#c3791d 70%,#ffe39a 92%);box-shadow:inset 0 0 0 2px #fff1b5,inset 0 0 0 5px #b16b20,inset 0 0 0 7px #ffdf82,inset 0 0 20px #894609}
+.face{background:linear-gradient(125deg,#ae641a,#ffcf5f 22%,#fff4b5 35%,#ecae43 46%,#c78124 60%,#ffdc73 76%,#ffefb2) 50% 50% / 180% 100%}
+.shine{position:absolute;inset:0;border-radius:50%;opacity:0;background:linear-gradient(125deg,transparent 20%,#fff8cc 44%,transparent 72%)}
+.face svg{width:93%;height:93%;margin:3.5%;color:#9c5714;filter:drop-shadow(0 2px 0 #ffeb9b)}
+#flip{width:min(100%,335px);height:58px;margin:6px auto 0;background:linear-gradient(115deg,#ffe8ae,#ffc365);color:#30200d;font-size:18px;box-shadow:0 8px 32px #ffc05b1a}
+.row{margin-top:24px;gap:20px;font-size:14px;color:#b9bdd3}
+b{color:white;margin-left:6px}
+#share{margin:0 auto;background:none}
+@media(max-height:650px){section{padding:8px 0}.row{margin-top:10px}#stage{--d:min(52vw,28vh)}#flip{height:50px}}
+</style>
+<script src="https://telegram.org/js/telegram-web-app.js?59" async></script>
+<main>
+<header><strong>Coin<span>Flip</span></strong>
+<button id="sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 9 6 6m0-6-6 6"/></svg></button>
+<button id="lang"></button></header>
+<section>
+<h1 aria-live="polite"></h1><p></p>
+<button id="stage"><span id="shadow"></span><span id="coin"></span></button>
+<button id="flip"></button>
+<div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
+</section>
+<button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
+</main>
+<script src="app.js?v=9"></script>
+</html>

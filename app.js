@@ -1,0 +1,288 @@
+// Настройки владельца. Токен бота сюда не вставлять!
+const appLink = ""; // https://t.me/YourBot?startapp
+const zone = ""; // ID зоны Monetag для In-App Interstitial
+
+const $ = selector => document.querySelector(selector);
+const coin = $("#coin");
+const words = {
+  ru:["Орёл","Решка","Орёл или решка?","Монета в воздухе…","Шансы равны • 50 / 50","Подбросить","Поделиться","Звук","Сначала опубликуйте приложение или укажите ссылку в app.js"],
+  en:["Heads","Tails","Heads or tails?","Flipping…","Equal odds • 50 / 50","Flip coin","Share","Sound","Publish the app or set its link in app.js first"]
+};
+let language = navigator.language.startsWith("ru") ? "ru" : "en";
+let result = 2, busy = false, enabled = true, audio, tg, manual = false;
+const counts = [0,0];
+
+function render(){
+  const w = words[language];
+  document.documentElement.lang = language;
+  $("h1").textContent = w[busy ? 3 : result];
+  $("p").textContent = w[4];
+  $("#heads").textContent = w[0];
+  $("#tails").textContent = w[1];
+  $("#lang").textContent = language === "ru" ? "EN" : "RU";
+  $("#flip").textContent = w[5];
+  $("#stage").ariaLabel = w[5];
+  $("#share span").textContent = w[6];
+  $("#sound").ariaLabel = w[7];
+  $("#sound").setAttribute("aria-pressed", enabled);
+  document.querySelectorAll("b").forEach((el,n)=>el.textContent=counts[n]);
+}
+$("#lang").onclick = () => {
+  manual = true;
+  language = language === "ru" ? "en" : "ru";
+  render();
+};
+$("#sound").onclick = () => {enabled = !enabled; if(!enabled) mute(); render()};
+
+// Объёмный край и две чеканные стороны.
+for(let z=-6;z<=6;z++){
+  const layer = document.createElement("i");
+  layer.style.transform = 'translateZ('+z+'px)';
+  coin.append(layer);
+}
+// Рельефные стороны монеты.
+const eagle = '<image href="eagle.webp" x="38" y="63" width="124" height="92"/>';
+const tails = '<image href="tails.webp" x="31" y="48" width="138" height="111"/>';
+[eagle,tails].forEach((mark,n)=>{
+  const face = document.createElement("i");
+  face.className = "face";
+  face.style.transform = 'rotateX('+180*n+'deg) translateZ(7px)';
+  face.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <path id="arc${n}" d="M37 100 A63 63 0 0 1 163 100"/>
+    </defs>
+    <circle cx="100" cy="100" r="92" stroke-dasharray="0.6 4.2" stroke-width="3"/>
+    <circle cx="100" cy="100" r="85"/>
+    <text fill="currentColor" stroke="none" font-family="Georgia,serif" font-weight="900" font-size="16" letter-spacing="4"><textPath href="#arc${n}" startOffset="50%" text-anchor="middle">COINFLIP</textPath></text>
+    <g style="filter:drop-shadow(0 -1px 0 #fff6bd) drop-shadow(.7px 1.6px .55px #79410b)">
+      ${mark}
+    </g>
+    <path fill="currentColor" stroke="none" d="M100 163 L102 168 L108 169 L103 173 L104 179 L100 176 L96 179 L97 173 L92 169 L98 168Z"/>
+  </svg>`;
+  const shine=document.createElement("span");
+  shine.className="shine";
+  face.append(shine);
+  coin.append(face);
+});
+// Касания кромки после броска: время в мс, сила удара, угол относительно покоя.
+// Звук и покачивание используют одни и те же моменты касания.
+const contacts = [
+  [0, 1, -9], [138, .72, 8], [230, .54, -5],
+  [298, .43, 3.3], [346, .34, -2.1], [380, .25, 1.3],
+  [402, .18, -.7], [416, .12, 0]
+];
+const settleTime = contacts[contacts.length-1][0];
+let speaker;
+function mute(){
+  if(!speaker) return;
+  speaker.gain.setTargetAtTime(0,audio.currentTime,.002);
+  speaker=null;
+}
+
+// Короткая атака передаёт фактуру поверхности, резонансы — материал монеты.
+function strike(ctx, output, at, strength, decay, launch){
+  const rate=ctx.sampleRate;
+  const click=ctx.createBuffer(1,Math.ceil(rate*.016),rate);
+  const data=click.getChannelData(0);
+  let prev=0;
+  for(let i=0;i<data.length;i++){
+    const t=i/rate, noise=Math.random()*2-1;
+    const snap=(noise-.58*prev)*.126*Math.exp(-t/.0017);
+    const tap=launch ? 0 : .09*Math.sin(2*Math.PI*1120*t)*Math.exp(-t/.0026);
+    data[i]=(snap+tap)*strength;
+    prev=noise;
+  }
+  const edge=ctx.createBufferSource();
+  edge.buffer=click;
+  edge.connect(output);
+  edge.start(at);
+
+  // Смена точки удара меняет баланс обертонов, но не высоту звона самой монеты.
+  const brightness=.78+Math.random()*.42;
+  const modes=[
+    [3180,.148,.62], [3203,.065,.41], [5400,.112,.29],
+    [7310,.085,.164], [9660,.054,.09], [12250,.027,.05]
+  ];
+  for(const [hz,volume,duration] of modes){
+    if(hz>=rate*.46) continue;
+    const tone=ctx.createOscillator(), gain=ctx.createGain();
+    const peak=volume*strength*(hz>4000 ? brightness : 1);
+    const end=at+duration*decay;
+    tone.frequency.value=hz;
+    gain.gain.setValueAtTime(0,at);
+    gain.gain.linearRampToValueAtTime(peak,at+.00055);
+    gain.gain.exponentialRampToValueAtTime(peak*.001,end);
+    tone.connect(gain).connect(output);
+    tone.start(at);
+    tone.stop(end);
+  }
+}
+
+// В одном файле два звука. На отметке 0,5 с начинается приземление.
+let recording;
+async function loadCoin(){
+  if(location.protocol==="file:") return;
+  try {
+    const response=await fetch("coin.mp3");
+    if(!response.ok) return;
+    const decoder=new OfflineAudioContext(1,1,48000);
+    const buffer=await decoder.decodeAudioData(await response.arrayBuffer());
+    if(buffer.duration>=1.05) recording=buffer;
+  } catch {
+    // Бросок работает и без файла благодаря синтезу ниже.
+  }
+}
+loadCoin();
+
+function playRecording(ctx,output,at,launch,short){
+  const source=ctx.createBufferSource();
+  source.buffer=recording;
+  if(short && !launch){
+    const fade=ctx.createGain();
+    fade.gain.setValueAtTime(1,at+.07);
+    fade.gain.linearRampToValueAtTime(0,at+.13);
+    source.connect(fade).connect(output);
+  } else {
+    source.connect(output);
+  }
+  source.start(at,launch ? 0 : .5,launch ? .48 : short ? .13 : .60);
+}
+
+function playCoin(ctx,output,at,launch,short){
+  if(recording) return playRecording(ctx,output,at,launch,short);
+  if(launch){
+    strike(ctx,output,at,.34,.09,true);
+    strike(ctx,output,at+.016,.8,1.15,true);
+    return;
+  }
+  const hits=short ? contacts.slice(0,1) : contacts;
+  for(const [ms,force] of hits){
+    strike(ctx,output,at+ms/1000,force,.055+.72*force*force,false);
+  }
+}
+
+function feedback(event,short=false){
+  const launch=event==="launch";
+  try {
+    if(tg?.isVersionAtLeast("6.1")) tg.HapticFeedback.impactOccurred(launch?"light":"medium");
+    else navigator.vibrate?.(launch?10:25);
+  } catch {}
+  if(!enabled || document.hidden) return;
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume().catch(()=>{});
+    if(!speaker){
+      speaker=audio.createGain();
+      speaker.connect(audio.destination);
+    }
+    playCoin(audio,speaker,audio.currentTime+.006,launch,short);
+  } catch(error){
+    console.warn("Coin audio unavailable",error);
+  }
+}
+
+function settle(t,end){
+  const ms=t*settleTime;
+  const i=contacts.findIndex(hit=>hit[0]>ms);
+  if(i<1) return [end+13,-12,0];
+  const [from,,a]=contacts[i-1], [to,,b]=contacts[i];
+  const u=(ms-from)/(to-from);
+  const tilt=(a+b)/2+(a-b)/2*Math.cos(Math.PI*u);
+  const height=16*u*(1-u)*((to-from)/138)**2;
+  return [end+13+tilt,-12-tilt*2/3,height];
+}
+
+function pose(angle,tilt,height){
+  return `translateY(${-height}%) rotateX(${angle}deg) rotateY(${tilt}deg)`;
+}
+
+// Монета, отражения и тень движутся по одной временной шкале.
+async function motion(duration, sample){
+  const frames=[], shadows=[], glints=[];
+  const steps=Math.ceil(duration/12);
+  for(let i=0;i<=steps;i++){
+    const [angle,tilt,height]=sample(i/steps);
+    const light=Math.sin((angle-13)*Math.PI/90);
+    frames.push({transform:pose(angle,tilt,height)});
+    shadows.push({opacity:1-.022*height,transform:'scaleX('+(1+height*.012)+')'});
+    glints.push({opacity:Math.max(0,light)*.45});
+  }
+  $("#shadow").animate(shadows,duration);
+  for(const face of coin.querySelectorAll(".shine")) face.animate(glints,duration);
+  coin.style.transform=frames[steps].transform;
+  await coin.animate(frames,duration).finished;
+}
+
+async function flip(){
+  if(busy) return;
+  const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
+  const start = result===1 ? 180 : 0;
+  const end = 1440 + next*180;
+  busy = true;
+  render();
+  feedback("launch");
+  try {
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches){
+      await new Promise(resolve=>setTimeout(resolve,150));
+      feedback("land",true);
+    } else {
+      // Разгон, свободный полёт по параболе, касание под углом.
+      await motion(80,t=>[start+13-15*t*t,-12-4*t*t,-3*t*t]);
+      await motion(900,t=>[
+        start-2+(end-start+6)*t,
+        -16+10*t+20*Math.sin(Math.PI*t),
+        120*t*(1-t)-3*(1-t)
+      ]);
+      feedback("land");
+      await motion(settleTime,t=>settle(t,end));
+    }
+  } catch(error){
+    console.warn("Animation interrupted",error);
+  } finally {
+    coin.style.transform=pose(next*180+13,-12,0);
+    result=next;
+    counts[next]++;
+    busy=false;
+    render();
+  }
+}
+$("#stage").onclick = $("#flip").onclick = flip;
+$("#share").onclick = async ()=>{
+  const url = appLink || (location.protocol==="https:" ? location.origin+location.pathname : "");
+  if(!url) return alert(words[language][8]);
+  const link="https://t.me/share/url?url="+encodeURIComponent(url)+"&text=CoinFlip";
+  if(tg) return tg.openTelegramLink(link);
+  if(navigator.share){
+    try {await navigator.share({title:"CoinFlip",url}); return}
+    catch(e){if(e.name==="AbortError") return}
+  }
+  window.open(link,"_blank","noopener");
+};
+
+function init(){
+  const sdk=window.Telegram?.WebApp;
+  if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
+  tg=sdk;
+  if(!manual && tg.initDataUnsafe.user?.language_code)
+    language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
+  render();
+  tg.ready();
+  tg.expand();
+  if(!/^\d+$/.test(zone) || location.protocol!=="https:") return;
+  const script=document.createElement("script");
+  script.src="https://libtl.com/sdk.js";
+  script.dataset.zone=zone;
+  script.dataset.sdk="show_"+zone;
+  script.onload=()=>{
+    try {
+      const show=window[script.dataset.sdk];
+      Promise.resolve(show({type:"inApp",inAppSettings:{
+        frequency:1,capping:1,interval:60,timeout:30,everyPage:false
+      }})).catch(()=>{});
+    } catch {}
+  };
+  document.head.append(script);
+}
+render();
+init();
+document.querySelector("script[async]").addEventListener("load",init);

@@ -1,16 +1,15 @@
 # Команды @FlipMyCoinBot
 
-[Развернуть в Cloudflare Workers](https://deploy.workers.cloudflare.com/?url=https://github.com/Tyashentin/coinflip/tree/main/bot)
-
 Папка bot работает отдельно от сайта GitHub Pages. Worker отвечает только в личном чате. Он не записывает переписку и не требует базы данных. При обычном броске в чате бот возвращает ответ Telegram непосредственно в ответе на webhook.
 
 ## Подключение без терминала
 
-1. Перейди по ссылке выше и войди в Cloudflare. Подключи GitHub, если сервис попросит. Cloudflare создаст отдельную копию папки bot в новом репозитории. Для копии выбери, например, flipmycoin-bot и оставь её приватной. Оригинальный репозиторий coinflip менять не нужно.
-2. Задай два значения **Secret**. Если поля не появились при установке, после Deploy открой Workers & Pages → свой Worker → Settings → Variables and Secrets → Add. Выбери тип Secret для каждого значения, сохрани и опубликуй изменения.
+1. Если Worker **coinflip** уже подключён к Tyashentin/coinflip, используй его. Настройки Workers Builds для ветки main — Root directory `/`, Build command пустая, Deploy command `npx wrangler deploy`. Корневой wrangler.jsonc указывает на bot/worker.mjs. Открой Deployments и убедись, что последняя версия main опубликована. Если автоматическая сборка отключена, запусти её для последней версии main.
+   - Для отдельной установки с копией только папки bot есть [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/Tyashentin/coinflip/tree/main/bot). Этот вариант использует bot/wrangler.jsonc. При уже подключённом Worker создавать второй не нужно.
+2. Задай два значения **Secret**. Это секреты работающего Worker. Открой Workers & Pages → свой Worker → Settings → Variables and Secrets → Add. Выбери тип Secret для каждого значения, сохрани и опубликуй изменения.
    - `BOT_TOKEN` — токен именно @FlipMyCoinBot из [@BotFather](https://t.me/BotFather) → /mybots → @FlipMyCoinBot → API Token.
    - `SETUP_KEY` — новый случайный пароль, например 32 латинские буквы и цифры из генератора паролей. Сохрани его в менеджере паролей. Не используй пароль от аккаунта или токен бота.
-3. Нажми Deploy. После публикации открой через Visit основной адрес Worker вида https://flipmycoin-bot.имя.workers.dev/ в отдельной вкладке браузера. Если адрес отключён, включи workers.dev в Settings → Domains & Routes.
+3. Нажми Deploy. После публикации открой через Visit основной адрес Worker вида https://coinflip.имя.workers.dev/ в отдельной вкладке браузера. Если адрес отключён, включи workers.dev в Settings → Domains & Routes.
 4. Проверь, что это именно твой адрес Worker. Введи только SETUP_KEY и нажми «Подключить команды». Токен в эту форму не вводи.
 5. После подтверждения открой [чат с ботом](https://t.me/FlipMyCoinBot) и отправь /start заново. Нажми «Подбросить монетку» для запуска Mini App. Проверь /flip и /help. Команды в меню Telegram могут обновиться с задержкой.
 

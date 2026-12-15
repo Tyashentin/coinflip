@@ -64,7 +64,7 @@ function page(body, status = 200) {
     </style><h1>🪙 CoinFlip</h1>${body}</html>`, {status, headers:{
       "Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store",
       "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
-      "Referrer-Policy":"no-referrer", "X-Robots-Tag":"noindex"
+      "Referrer-Policy":"same-origin", "X-Robots-Tag":"noindex"
     }});
 }
 
@@ -132,7 +132,7 @@ export default {
         <button>Подключить команды</button></form>`);
     if (pathname !== "/setup" || request.method !== "POST") return new Response(null,{status:404});
     if (protocol !== "https:" || !hostname.endsWith(".workers.dev") || request.headers.get("Origin") !== origin)
-      return page("Открой основной HTTPS-адрес Worker на workers.dev.", 403);
+      return page('Браузер не подтвердил адрес формы. <a href="/">Открой новую форму</a> и повтори попытку.', 403);
     const form = await request.formData().catch(()=>null);
     if (form?.get("key") !== env.SETUP_KEY) return page("Неверный SETUP_KEY. Вернись назад и попробуй ещё раз.", 403);
     try { return await setup(env,origin); }

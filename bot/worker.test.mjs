@@ -112,3 +112,12 @@ test("Report the configuration issue without printing any values", async () => {
     assert.equal(await hook.text(),"");
   }
 });
+
+test("Setup form preserves same-origin POST and rejects unverified origins", async () => {
+  const form = await worker.fetch(new Request(origin), env);
+  assert.equal(form.headers.get("Referrer-Policy"), "same-origin");
+  for (const headers of [{}, {Origin:"null"}, {Origin:"https://other.example"}]) {
+    const result = await post("/setup", headers, new URLSearchParams({key:env.SETUP_KEY}));
+    assert.equal(result.status,403);
+  }
+});

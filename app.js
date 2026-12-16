@@ -1,6 +1,5 @@
 // Настройки владельца. Токен бота сюда не вставлять!
 const appLink = "https://t.me/FlipMyCoinBot?startapp";
-const zone = ""; // ID зоны Monetag для In-App Interstitial
 
 const $ = selector => document.querySelector(selector);
 const coin = $("#coin");
@@ -215,6 +214,7 @@ async function motion(duration, sample){
 
 async function flip(){
   if(busy) return;
+  clearTimeout(pendingAd);
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
   const start = result===1 ? 180 : 0;
   const end = 1440 + next*180;
@@ -244,6 +244,7 @@ async function flip(){
     counts[next]++;
     busy=false;
     render();
+    afterResult();
   }
 }
 $("#stage").onclick = $("#flip").onclick = flip;
@@ -259,6 +260,52 @@ $("#share").onclick = async ()=>{
   window.open(link,"_blank","noopener");
 };
 
+let controller, pendingAd, eligible = false;
+const lastAd = "coinflip.lastAd";
+
+function prepareAds(){
+  if (!tg.initData || location.protocol !== "https:") return;
+  try {
+    eligible = localStorage.getItem("coinflip.visited") === "1";
+    localStorage.setItem("coinflip.visited", "1");
+  } catch { return; }
+  if (!eligible) return;
+  async function connect(){
+    try {
+      controller = await window.tads.ads.init({
+        placement: 13912, type: "FULLSCREEN_REWARDED",
+        onShowReward: () => {
+          try { localStorage.setItem(lastAd, String(Date.now())); } catch {}
+        },
+        onAdsNotFound: () => {}
+      });
+    } catch {}
+  }
+  if (window.tads?.ads) connect();
+  else document.querySelector('script[src="https://w.tads.me/widget.js"]')?.addEventListener("load", connect, {once:true});
+}
+
+function canShow(){
+  try {
+    return controller && !document.hidden && !busy &&
+      Date.now() - Number(localStorage.getItem(lastAd)) >= 180000;
+  } catch { return false; }
+}
+
+function afterResult(){
+  if ((counts[0]+counts[1]) % 2 || !canShow()) return;
+  $("p").textContent = language === "ru" ? "Скоро реклама · Броски бесплатны" : "Ad coming up · Flips stay free";
+  const start = Date.now();
+  pendingAd = setTimeout(async () => {
+    render();
+    if (!canShow() || Date.now()-start > 2500) return;
+    try {
+      localStorage.setItem(lastAd, String(Date.now()));
+      await controller.showAd();
+    } catch {}
+  }, 1500);
+}
+
 function init(){
   const sdk=window.Telegram?.WebApp;
   if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
@@ -268,21 +315,9 @@ function init(){
   render();
   tg.ready();
   tg.expand();
-  if(!/^\d+$/.test(zone) || location.protocol!=="https:") return;
-  const script=document.createElement("script");
-  script.src="https://libtl.com/sdk.js";
-  script.dataset.zone=zone;
-  script.dataset.sdk="show_"+zone;
-  script.onload=()=>{
-    try {
-      const show=window[script.dataset.sdk];
-      Promise.resolve(show({type:"inApp",inAppSettings:{
-        frequency:1,capping:1,interval:60,timeout:30,everyPage:false
-      }})).catch(()=>{});
-    } catch {}
-  };
-  document.head.append(script);
+  prepareAds();
 }
 render();
 init();
-document.querySelector("script[async]").addEventListener("load",init);
+document.querySelector('script[src*="telegram.org/js/"]').addEventListener("load",init);
+

@@ -214,6 +214,7 @@ async function motion(duration, sample){
 
 async function flip(){
   if(busy) return;
+  if(adStatus==="scheduled") adStatus="next-flip";
   clearTimeout(pendingAd);
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
   const start = result===1 ? 180 : 0;
@@ -260,26 +261,39 @@ $("#share").onclick = async ()=>{
   window.open(link,"_blank","noopener");
 };
 
+let adStatus = "telegram", requestUntil = 0;
+const brand = $("header strong");
+brand.onclick = () => {
+  let seconds = 0;
+  try { seconds = Math.max(0, Math.ceil((Number(localStorage.getItem(lastAd))+180000-Date.now())/1000)); } catch {}
+  $("p").textContent = "TADS v12 · " + adStatus + (seconds ? " · "+seconds+"s" : "");
+};
 let controller, pendingAd, eligible = false;
 const lastAd = "coinflip.lastAd";
 
 function prepareAds(){
+  adStatus = "telegram-data";
   if (!tg.initData || location.protocol !== "https:") return;
   try {
     eligible = localStorage.getItem("coinflip.visited") === "1";
     localStorage.setItem("coinflip.visited", "1");
-  } catch { return; }
-  if (!eligible) return;
+  } catch { adStatus="storage"; return; }
+  if (!eligible) { adStatus="first-launch"; return; }
+  adStatus="sdk";
   async function connect(){
     try {
+      adStatus="init";
       controller = await window.tads.ads.init({
         placement: 13912, type: "FULLSCREEN_REWARDED",
         onShowReward: () => {
+          adStatus="confirmed";
+          requestUntil=0;
           try { localStorage.setItem(lastAd, String(Date.now())); } catch {}
         },
-        onAdsNotFound: () => {}
+        onAdsNotFound: () => { adStatus="unavailable"; requestUntil=0; }
       });
-    } catch {}
+      adStatus="ready";
+    } catch { adStatus="init-error"; }
   }
   if (window.tads?.ads) connect();
   else document.querySelector('script[src="https://w.tads.me/widget.js"]')?.addEventListener("load", connect, {once:true});
@@ -287,7 +301,7 @@ function prepareAds(){
 
 function canShow(){
   try {
-    return controller && !document.hidden && !busy &&
+    return Date.now() >= requestUntil && controller && !document.hidden && !busy &&
       Date.now() - Number(localStorage.getItem(lastAd)) >= 180000;
   } catch { return false; }
 }
@@ -295,14 +309,22 @@ function canShow(){
 function afterResult(){
   if ((counts[0]+counts[1]) % 2 || !canShow()) return;
   $("p").textContent = language === "ru" ? "Скоро реклама · Броски бесплатны" : "Ad coming up · Flips stay free";
+  adStatus="scheduled";
   const start = Date.now();
   pendingAd = setTimeout(async () => {
     render();
     if (!canShow() || Date.now()-start > 2500) return;
     try {
-      localStorage.setItem(lastAd, String(Date.now()));
+      adStatus="request";
+      requestUntil=Date.now()+30000;
       await controller.showAd();
-    } catch {}
+      if(adStatus==="request") adStatus="template";
+    } catch (err) {
+      requestUntil=0;
+      const message=String(err);
+      adStatus=/No ads to show/i.test(message) ? "no-ads" :
+        /Too many/i.test(message) ? "limit" : "request-error";
+    }
   }, 1500);
 }
 

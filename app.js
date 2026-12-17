@@ -2,11 +2,36 @@
 const appLink = "https://t.me/FlipMyCoinBot?startapp";
 // Только память текущей страницы. Время от начала навигации.
 const events = [];
-let firstResultMs = null;
+let firstResultMs = null, lastResultMs = null;
+let gaps = 0, gapMs = 0, ignored = 0, interrupted = 0;
+const days = {};
+function report(){
+  const platform = ["android","ios","tdesktop","macos","weba","webk"].includes(tg?.platform)
+    ? tg.platform : tg ? "other" : "browser";
+  return {version:14, variant:"qa", platform, source:tg ? "telegram" : "browser",
+    openedUTC:new Date(performance.timeOrigin).toISOString().slice(0,10),
+    elapsedMs:Math.round(performance.now()), firstResultMs,
+    completed:counts[0]+counts[1], days:{...days}, ignored, interrupted, gaps, gapMs};
+}
 function logQA(event){
   if(!qaMode) return;
+  try { recordEvent(event); } catch { /* Диагностика не блокирует бросок. */ }
+}
+function recordEvent(event){
   const ms = Math.round(performance.now());
   if(event === "flip_result" && firstResultMs === null) firstResultMs = ms;
+  if(event==="flip_result"){
+    lastResultMs=ms;
+    const day=new Date(Date.now()).toISOString().slice(0,10);
+    days[day]=(days[day]||0)+1;
+  }
+  if(event==="flip_start" && lastResultMs!==null){
+    gaps++;
+    gapMs+=ms-lastResultMs;
+    lastResultMs=null;
+  }
+  if(event==="tap_ignored") ignored++;
+  if(event==="animation_interrupted") interrupted++;
   if(events.length >= 4096) events.shift();
   events.push(Object.freeze({event, ms, completed: counts[0]+counts[1]}));
 }
@@ -24,6 +49,7 @@ const counts = [0,0];
 function render(){
   const w = words[language];
   document.documentElement.lang = language;
+  if(qaMode) $("#export").textContent = language==="ru" ? "Скачать отчёт QA" : "Download QA report";
   $("h1").textContent = w[busy ? 3 : result];
   $("p").textContent = w[4];
   $("#heads").textContent = w[0];
@@ -265,7 +291,9 @@ $("#share").onclick = async ()=>{
   const url = appLink || (location.protocol==="https:" ? location.origin+location.pathname : "");
   if(!url) return alert(words[language][8]);
   const link="https://t.me/share/url?url="+encodeURIComponent(url)+"&text=CoinFlip";
-  if(tg) return tg.openTelegramLink(link);
+  if(tg?.openTelegramLink){
+    try { await tg.openTelegramLink(link); return; } catch {}
+  }
   if(navigator.share){
     try {await navigator.share({title:"CoinFlip",url}); return}
     catch(e){if(e.name==="AbortError") return}
@@ -286,6 +314,7 @@ document.addEventListener("visibilitychange",()=>{
   if(document.hidden) cancelAd("background");
 });
 window.addEventListener("pagehide",()=>cancelAd("pagehide"));
+let confirmedUntil=0;
 let controller, pendingAd, eligible = false;
 const lastAd = "coinflip.lastAd";
 
@@ -305,6 +334,7 @@ function prepareAds(){
       controller = await window.tads.ads.init({
         placement: 13912, type: "FULLSCREEN_REWARDED",
         onShowReward: () => {
+          confirmedUntil=Date.now()+180000;
           adStatus="confirmed";
           requestUntil=0;
           try { localStorage.setItem(lastAd, String(Date.now())); } catch {}
@@ -321,7 +351,7 @@ function prepareAds(){
 function canShow(){
   if(qaMode) return false;
   try {
-    return Date.now() >= requestUntil && controller && !document.hidden && !busy &&
+    return Date.now() >= Math.max(requestUntil,confirmedUntil) && controller && !document.hidden && !busy &&
       Date.now() - Number(localStorage.getItem(lastAd)) >= 180000;
   } catch { return false; }
 }
@@ -359,8 +389,8 @@ function init(){
   if(!manual && tg.initDataUnsafe?.user?.language_code)
     language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
   render();
-  tg.ready();
-  tg.expand();
+  try { tg.ready(); } catch {}
+  try { tg.expand(); } catch {}
   prepareAds();
 }
 render();
@@ -370,6 +400,14 @@ document.querySelector('script[src*="telegram.org/js/"]').addEventListener("load
 // QA hooks are available only in the explicit ?qa=1 mode and never send data.
 if(qaMode){
   logQA("app_open");
+  $("#export").hidden=false;
+  $("#export").onclick=()=>{
+    const link=document.createElement("a");
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(report(),null,2)],{type:"application/json"}));
+    link.download="coinflip-qa-"+Date.now()+".json";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  };
   $("header strong").onclick = ()=>{
     const time = firstResultMs === null ? "—" : firstResultMs+" ms";
     $("p").textContent = language === "ru" ? "QA · Первый результат за "+time.replace("ms","мс") : "QA · First result in "+time;
@@ -379,8 +417,9 @@ if(qaMode){
     value:Object.freeze({
       state:()=>Object.freeze({
         result, busy, counts:[...counts], language, soundEnabled:enabled,
-        ads:adStatus, qaMode, firstResultMs, version:13
+        ads:adStatus, qaMode, firstResultMs, version:14
       }),
+      report,
       events:()=>events.slice(),
       flip
     })

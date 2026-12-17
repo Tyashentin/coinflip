@@ -15,6 +15,7 @@ if (!qaMode) {
 <link rel="preload" as="image" href="eagle.webp">
 <link rel="preload" as="image" href="tails.webp">
 <style>
+[hidden]{display:none}
 *{box-sizing:border-box}
 body{margin:0;background:#090b15;color:#f9f8ff;font:16px system-ui,sans-serif}
 main{max-width:520px;margin:auto;min-height:100vh;min-height:100dvh;padding:max(18px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px)) 22px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;text-align:center}
@@ -59,6 +60,7 @@ b{color:white;margin-left:6px}
 <div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
 </section>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
+<button hidden id="export"></button>
 </main>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </html>

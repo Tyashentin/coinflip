@@ -8,7 +8,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
 const boot = read("index.html").match(/<script>([\s\S]*?)<\/script>/)[1];
 const app = read("app.js");
 
-function launch(qa){
+function launch(qa, failWrite=false){
   const nodes = new Map(), timers = new Map(), scripts = [], handlers = {};
   const element = () => ({style:{}, append(){}, setAttribute(){},
     addEventListener(){}, querySelectorAll(){ return []; }});
@@ -25,11 +25,11 @@ function launch(qa){
   const storage=new Map([["coinflip.visited","1"]]);
   const context={
     document, URLSearchParams, location:{protocol:"https:",search:qa?"?qa=1":""},
-    navigator:{language:"ru"}, performance:{now:()=>time-1000000},
-    Date:{now:()=>time}, matchMedia:()=>({matches:true}),
+    navigator:{language:"ru"}, performance:{timeOrigin:1000000,now:()=>time-1000000},
+    Date:class extends Date {static now(){return time;}}, matchMedia:()=>({matches:true}),
     crypto:{getRandomValues(bytes){bytes[0]=draws++;return bytes;}},
     addEventListener(key,fn){handlers[key]=fn;},
-    localStorage:{getItem:key=>storage.get(key)??null,setItem:(k,v)=>storage.set(k,v)},
+    localStorage:{getItem:key=>storage.get(key)??null,setItem:(k,v)=>{if(failWrite && k==="coinflip.lastAd") throw Error();storage.set(k,v);}},
     setTimeout(fn,ms){timers.set(fn,ms);return fn;},
     clearTimeout(fn){timers.delete(fn);}
   };
@@ -67,9 +67,12 @@ function launch(qa){
 test("QA without Telegram: 1000 results despite double taps, no TADS",async()=>{
   const page=launch(true);
   assert.equal(page.qa.state().firstResultMs,null);
+  assert.equal(page.qa.report().completed,0);
   for(let i=0;i<1000;i++) await page.flip();
   assert.deepEqual(page.scripts,[]);
   assert.equal(page.draws(),1000);
+  assert.equal(page.qa.report().days["1970-01-01"],1000);
+  assert.equal(page.qa.report().gaps,999);
   assert.deepEqual([...page.qa.state().counts],[500,500]);
   assert.equal(page.qa.state().firstResultMs,150);
   for(const type of ["tap_ignored","flip_result"])
@@ -100,4 +103,28 @@ test("Mock TADS: next flip and background cancel, confirmation starts cooldown",
   await page.flip();
   await page.advance(1500);
   assert.equal(page.shows(),2);
+});
+
+test("Failed storage write preserves in-session cooldown",async()=>{
+  const page=launch(false,true);
+  await page.flip();
+  await page.flip();
+  await page.advance(1500);
+  assert.equal(page.shows(),1);
+  await page.flip();
+  await page.flip();
+  assert.equal(page.pending(),0);
+});
+
+import {summarize} from "./panel.mjs";
+test("D7 uses mature participants and counts zero sessions in the funnel",()=>{
+  const session=(date,n)=>({version:14,variant:"qa",openedUTC:date,completed:n,
+    firstResultMs:n?10000:null,days:n?{[date]:n}:{}});
+  const a="2025-01-01",b="2025-01-08";
+  const groups=[[session(a,0),session(b,999),session(b,1)],[session(a,12)],[session(b,100)]];
+  const r=summarize(groups,b);
+  assert.equal(r.d7,.5);
+  assert.equal(r.fastRate,.8);
+  assert.equal(r.participantDays["1000+"],1);
+  assert.equal(summarize(groups,"2025-01-07").d7,null);
 });

@@ -46,7 +46,123 @@ let language = navigator.language.startsWith("ru") ? "ru" : "en";
 let result = 2, busy = false, enabled = true, audio, tg, manual = false;
 const counts = [0,0];
 
+const pilot = new URLSearchParams(location.search).get("r1")==="1";
+const skins=[
+  ["gold","Золото","Gold","#ffd47c"],
+  ["goose","Гусь-арбитр","Referee Goose","#7de9cb"],
+  ["cat","Кот-протест","Protest Cat","#ffac87"]
+];
+// The supplied 1024 × 1536 sheet has Yes on the left and No on the right.
+function medallion(id,back=false){
+  const x=back?751:269, y=id==="goose"?252:1241;
+  return '<svg viewBox="'+(x-235)+' '+(y-235)+' 470 470" aria-hidden="true" style="width:100%;height:100%;margin:0;border-radius:50%;overflow:hidden;filter:none"><image href="skins/1.webp" width="1024" height="1536"/></svg>';
+}
+function progress(state,day,random){
+  if(state.unlocked.length===3) return;
+  if(state.day!==day){state.day=day;state.used=0;}
+  if(state.used>=12) return;
+  const tries=++state.used===3?4:1;
+  for(let i=0;i<tries && state.unlocked.length<3;i++){
+    state.step++;
+    if(state.unlocked.length===1 ? state.step>=4 : state.step>=45 || random()<.03){
+      const id=state.unlocked.length===1?(random()<.5?"goose":"cat"):state.unlocked.includes("cat")?"goose":"cat";
+      state.unlocked.push(id);
+      state.step=0;
+    }
+  }
+}
+function randomReward(){return crypto.getRandomValues(new Uint32Array(1))[0]/4294967296;}
+let album,albumKey,volatile=false;
+function loadAlbum(){
+  albumKey="coinflip.r1.preview.v1."+(tg?.initDataUnsafe?.user?.id??"local");
+  album={selected:"gold",unlocked:["gold"],day:"",used:0,step:0};
+  try{
+    const a=JSON.parse(localStorage.getItem(albumKey));
+    if(a && Array.isArray(a.unlocked) && a.unlocked[0]==="gold" && a.unlocked.includes(a.selected)
+      && a.unlocked.every(id=>skins.some(s=>s[0]===id)) && new Set(a.unlocked).size===a.unlocked.length
+      && Number.isInteger(a.used)&&a.used>=0&&a.used<=12&&Number.isInteger(a.step)&&a.step>=0&&a.step<45) album=a;
+  }catch{volatile=true;}
+  paint();
+}
+function saveAlbum(){
+  try{localStorage.setItem(albumKey,JSON.stringify(album));}catch{volatile=true;}
+}
+function paint(){
+  coin.style.transform=pose(result===1?193:13,-12,0);
+  coin.dataset.skin=album.selected;
+  coin.querySelectorAll(".face").forEach((node,i)=>{
+    if(!node.original) node.original=node.firstElementChild.cloneNode(true);
+    node.firstElementChild.outerHTML=album.selected==="gold"?node.original.outerHTML:medallion(album.selected,i);
+
+  });
+}
+function drawAlbum(){
+  const ru=language==="ru", n=album.unlocked.length;
+  $("#album").textContent=(ru?"Коллекция":"Collection")+"  "+n+"/3";
+  $("#album").disabled=busy;
+  $("#albumTitle").textContent=ru?"Мои монеты":"My coins";
+  $("#close").ariaLabel=ru?"Закрыть":"Close";
+  const list=$("#choices");
+  list.replaceChildren();
+  for(const [id,r,e,color] of skins){
+    const button=document.createElement("button");
+    const owned=album.unlocked.includes(id),active=id===album.selected;
+    button.disabled=false;
+    button.className=active?"chosen":"";
+    button.style.setProperty("--accent",color);
+    const icon=eagle;
+    button.innerHTML='<svg viewBox="30 30 140 140" aria-hidden="true"><circle cx="100" cy="100" r="66" fill="'+color+'" stroke="#fff0bc" stroke-width="4"/>'+icon+'</svg><span>'+(ru?r:e)+'</span><small>'+(active?(ru?"Выбрано":"Selected"):owned?(ru?"Выбрать":"Use"):(ru?"Примерить":"Try on"))+'</small>';
+    if(id!=="gold"){
+      const preview=document.createElement("span");
+      preview.style.cssText="width:52px;height:52px;flex:none";
+      preview.innerHTML=medallion(id);
+      button.firstElementChild.replaceWith(preview);
+    }
+    button.onclick=()=>{
+      if(busy)return;
+      if(!owned){
+        const previous=album.selected;
+        album.selected=id;paint();album.selected=previous;
+        $("h1").textContent=ru?"Примерка":"Preview";
+        coin.style.transform=pose(13,-12,0);
+        setTimeout(()=>{
+          if(!busy && coin.dataset.skin!==album.selected && coin.dataset.skin===id){
+            coin.style.transform=pose(193,-12,0);
+          }
+        },1200);
+        setTimeout(()=>{
+          if(!busy && coin.dataset.skin!==album.selected && coin.dataset.skin===id){
+            paint();coin.style.transform=pose(result===1?193:13,-12,0);render();
+          }
+        },2500);
+        $("#sheet").close();
+        $("p").textContent=ru?"Обе стороны · без броска":"Both sides · no flip";
+        return;
+      }
+      album.selected=id;saveAlbum();paint();$("#sheet").close();render();
+    };
+    list.append(button);
+  }
+  const left=(n===1?4:45)-album.step;
+  const today=album.day===new Date().toISOString().slice(0,10)?album.used:0;
+  $("#rules").textContent=(n===3?(ru?"Все монеты открыты":"Collection complete"):
+    (ru?"До гарантии — "+left+" попыток. ":"Guaranteed within "+left+" attempts. ")+
+    (n===2?(ru?"Шанс 3% за попытку. ":"3% per attempt. "):"")+
+    (ru?"Сегодня "+today+"/12 бросков с наградными попытками. Третий даёт ещё три. Сброс в 00:00 UTC.":"Today "+today+"/12 eligible flips. Flip three adds three bonus attempts. Resets at 00:00 UTC."))+
+    (volatile?(ru?" Прогресс только в этой вкладке.":" Session only."):"");
+}
+function reward(){
+  const before=album.unlocked.length;
+  progress(album,new Date().toISOString().slice(0,10),randomReward);
+  saveAlbum();drawAlbum();
+  if(album.unlocked.length>before){
+    const names=skins.filter(s=>album.unlocked.slice(before).includes(s[0])).map(s=>s[language==="ru"?1:2]);
+    $("p").textContent=(language==="ru"?"Открыто · ":"Unlocked · ")+names.join(", ");
+  }
+}
+
 function render(){
+  if(pilot && album && !busy) drawAlbum();
   const w = words[language];
   document.documentElement.lang = language;
   if(qaMode) $("#export").textContent = language==="ru" ? "Скачать отчёт QA" : "Download QA report";
@@ -89,7 +205,7 @@ const tails = '<image href="tails.webp" x="31" y="48" width="138" height="111"/>
     <circle cx="100" cy="100" r="92" stroke-dasharray="0.6 4.2" stroke-width="3"/>
     <circle cx="100" cy="100" r="85"/>
     <text fill="currentColor" stroke="none" font-family="Georgia,serif" font-weight="900" font-size="16" letter-spacing="4"><textPath href="#arc${n}" startOffset="50%" text-anchor="middle">COINFLIP</textPath></text>
-    <g style="filter:drop-shadow(0 -1px 0 #fff6bd) drop-shadow(.7px 1.6px .55px #79410b)">
+    <g class="stamp" style="filter:drop-shadow(0 -1px 0 #fff6bd) drop-shadow(.7px 1.6px .55px #79410b)">
       ${mark}
     </g>
     <path fill="currentColor" stroke="none" d="M100 163 L102 168 L108 169 L103 173 L104 179 L100 176 L96 179 L97 173 L92 169 L98 168Z"/>
@@ -250,6 +366,7 @@ async function motion(duration, sample){
 
 async function flip(){
   if(busy){ logQA("tap_ignored"); return; }
+  if(pilot && !$("#album").hidden && coin.dataset.skin!==album.selected) paint();
   logQA("flip_start");
   cancelAd("next-flip");
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
@@ -283,7 +400,8 @@ async function flip(){
     busy=false;
     render();
     logQA("flip_result");
-    afterResult();
+    if(pilot) reward();
+    else afterResult();
   }
 }
 $("#stage").onclick = $("#flip").onclick = flip;
@@ -386,16 +504,32 @@ function init(){
   const sdk=window.Telegram?.WebApp;
   if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
   tg=sdk;
+  if(pilot && tg.initDataUnsafe?.user?.id) loadAlbum();
   if(!manual && tg.initDataUnsafe?.user?.language_code)
     language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
   render();
   try { tg.ready(); } catch {}
   try { tg.expand(); } catch {}
-  prepareAds();
+  if(!pilot) prepareAds();
+}
+if(pilot){
+  const sheetImage=new Image();
+  sheetImage.onerror=()=>{
+    coin.querySelectorAll(".face").forEach(node=>{
+      if(node.original) node.firstElementChild.outerHTML=node.original.outerHTML;
+    });
+    coin.dataset.skin="gold";
+    $("#album").hidden=true;
+  };
+  sheetImage.src="skins/1.webp";
+  loadAlbum();
+  $("#album").hidden=false;
+  $("#album").onclick=()=>{if(!busy){paint();render();$("#sheet").showModal();}};
+  $("#close").onclick=()=>$("#sheet").close();
 }
 render();
 init();
-document.querySelector('script[src*="telegram.org/js/"]').addEventListener("load",init);
+document.querySelector('script[src*="telegram.org/js/"]')?.addEventListener("load",init);
 
 // QA hooks are available only in the explicit ?qa=1 mode and never send data.
 if(qaMode){

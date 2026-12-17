@@ -5,7 +5,7 @@
 <title>CoinFlip</title>
 <script>
 const qaMode = new URLSearchParams(location.search).get("qa") === "1";
-if (!qaMode) {
+if (!qaMode && new URLSearchParams(location.search).get("r1")!=="1") {
   const widget = document.createElement("script");
   widget.dataset.app = "app_iivKCv177Y3xCh8s";
   widget.src = "https://w.tads.me/widget.js";
@@ -47,6 +47,20 @@ i{position:absolute;inset:0;border-radius:50%;background:linear-gradient(100deg,
 b{color:white;margin-left:6px}
 #share{margin:0 auto;background:none}
 @media(max-height:650px){section{padding:8px 0}.row{margin-top:10px}#stage{--d:min(52vw,28vh)}#flip{height:50px}}
+
+#album{margin:16px auto 0;padding:0 22px;border:1px solid #ffffff25;color:#ffda86}
+#coin[data-skin=goose] .face{background:radial-gradient(circle at 35% 30%,#73e0c5,#14776a 65%,#063e43);color:#fff0bb}
+#coin[data-skin=cat] .face{background:radial-gradient(circle at 35% 30%,#de899f,#833e62 65%,#472444);color:#ffe5b0}
+#coin:not([data-skin=gold])[data-skin] .face svg{color:#ffeaac;filter:none}
+#sheet{background:#121524;color:white;width:min(92%,400px);border:1px solid #ffffff25;border-radius:26px;padding:22px}
+#sheet::backdrop{background:#040611bf;backdrop-filter:blur(6px)}
+#sheet h2{margin:0 auto 0 0;font-size:22px}
+#choices button{width:100%;margin:12px 0;border-radius:18px;height:78px;justify-content:start;padding:12px;border:1px solid transparent}
+#choices button.chosen{border-color:var(--accent);background:#252634}
+#choices button:disabled{opacity:.63}
+#choices svg{width:52px;height:52px}
+#choices small{margin-left:auto}
+#rules{display:block;line-height:1.55}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js?59" async></script>
 <main>
@@ -58,9 +72,11 @@ b{color:white;margin-left:6px}
 <button id="stage"><span id="shadow"></span><span id="coin"></span></button>
 <button id="flip"></button>
 <div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
+<button hidden id="album"></button>
 </section>
+<dialog id="sheet" aria-labelledby="albumTitle"><header><h2 id="albumTitle"></h2><button id="close">✕</button></header><div id="choices"></div><small id="rules"></small></dialog>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
 <button hidden id="export"></button>
 </main>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </html>

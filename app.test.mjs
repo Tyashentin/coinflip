@@ -176,3 +176,24 @@ test("UTC cutoff excludes a fast result just after midnight",async()=>{
   assert.equal(after.fast,1);
   assert.equal(after.empty,0);
 });
+
+test("R1: third flip, daily cap, guarantee, no duplicates",()=>{
+  const give=runInNewContext("("+app.slice(app.indexOf("function progress("),app.indexOf("function randomReward"))+")");
+  const a={unlocked:["gold"],step:0};
+  const flips=(day,n)=>{for(let i=0;i<n;i++)give(a,day,()=>.9);};
+  flips("a",2);
+  assert.equal(a.unlocked.length,1);
+  flips("a",1);
+  assert.equal(a.step,2);
+  assert.deepEqual(a.unlocked,["gold","cat"]);
+  flips("a",1000);
+  assert.equal(a.step,11);
+  flips("b",12);flips("c",12);flips("d",2);
+  assert.equal(a.step,43);
+  flips("d",1000);
+  assert.deepEqual(a.unlocked,["gold","cat","goose"]);
+  assert.equal(a.step,0);
+  const b={unlocked:["gold"],step:0};
+  for(let i=0;i<3;i++)give(b,"a",()=>0);
+  assert.deepEqual(b.unlocked,["gold","goose","cat"]);
+});

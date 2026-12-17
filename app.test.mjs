@@ -8,7 +8,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
 const boot = read("index.html").match(/<script>([\s\S]*?)<\/script>/)[1];
 const app = read("app.js");
 
-function launch(qa, failWrite=false, mode="normal"){
+function launch(qa, failWrite=false, mode="normal",saved){
   const nodes = new Map(), timers = new Map(), scripts = [], handlers = {};
   const element = () => ({style:{}, append(){}, setAttribute(){},
     addEventListener(){}, querySelectorAll(){ return []; }});
@@ -22,18 +22,30 @@ function launch(qa, failWrite=false, mode="normal"){
     querySelectorAll:()=>[], addEventListener(key,fn){handlers[key]=fn;}
   };
   let time=1000000, draws=0, shows=0, callbacks;
-  const storage=new Map([["coinflip.visited","1"]]);
+  const storage=saved??new Map([["coinflip.visited","1"]]);
   const context={
     document, URLSearchParams, location:{protocol:"https:",search:qa?"?qa=1":""},
     navigator:{language:"ru"}, performance:{timeOrigin:1000000,now:()=>time-1000000},
     Date:class extends Date {static now(){return time;}}, matchMedia:()=>({matches:mode!=="interrupt"}),
-    crypto:{getRandomValues(bytes){bytes[0]=draws++;return bytes;}},
+    crypto:{getRandomValues(bytes){bytes[0]=bytes.BYTES_PER_ELEMENT===4?0x90000000:draws++;return bytes;}},
     addEventListener(key,fn){handlers[key]=fn;},
     localStorage:{getItem:key=>storage.get(key)??null,setItem:(k,v)=>{if(failWrite && k==="coinflip.lastAd") throw Error();storage.set(k,v);}},
     setTimeout(fn,ms){timers.set(fn,ms);return fn;},
     clearTimeout(fn){timers.delete(fn);}
   };
   context.window=context;
+  if(mode==="pilot"){
+    context.location.search="?r1=1";
+    context.Image=class {};
+    document.querySelector("#coin").dataset={};
+    const sheet=document.querySelector("#sheet");
+    sheet.showModal=()=>sheet.open=true;
+    sheet.close=()=>sheet.open=false;
+    const choices=document.querySelector("#choices");
+    choices.replaceChildren=()=>choices.items=[];
+    choices.append=b=>choices.items.push(b);
+    document.createElement=()=>({...element(),style:{setProperty(){}},firstElementChild:{replaceWith(){}}});
+  }
   if(!qa){
     context.Telegram={WebApp:{platform:"ios",initData:"mock",initDataUnsafe:{},ready(){},expand(){}}};
     context.tads={ads:{async init(options){
@@ -69,7 +81,7 @@ function launch(qa, failWrite=false, mode="normal"){
     await advance(150);
     await pending;
   }
-  return {completed:()=>runInNewContext("counts[0]+counts[1]",context),flip,advance,scripts,qa:context.__coinflipQA,draws:()=>draws,
+  return {click,storage,node:document.querySelector,completed:()=>runInNewContext("counts[0]+counts[1]",context),flip,advance,scripts,qa:context.__coinflipQA,draws:()=>draws,
     shows:()=>shows, pending:()=>timers.size,
     hide(){document.hidden=true;handlers.visibilitychange();document.hidden=false;}};
 }
@@ -196,4 +208,23 @@ test("R1: third flip, daily cap, guarantee, no duplicates",()=>{
   const b={unlocked:["gold"],step:0};
   for(let i=0;i<3;i++)give(b,"a",()=>0);
   assert.deepEqual(b.unlocked,["gold","goose","cat"]);
+});
+
+test("R1 gallery: third flip unlocks a coin, reload preserves selection, no TADS",async()=>{
+  const page=launch(true,false,"pilot");
+  assert.deepEqual(page.scripts,[]);
+  assert.equal(page.node("#meter").max,4);
+  for(let i=0;i<3;i++) await page.flip();
+  page.click("#album");
+  assert.equal(page.node("#meter").value,2);
+  assert.equal(page.node("#meter").max,45);
+  assert.match(page.node("#daily").textContent,/6\/15/);
+  const buttons=page.node("#choices").items;
+  assert.equal(buttons.length,3);
+  buttons.find(b=>b.innerHTML.includes("Выбрать")).onclick();
+  const selected=page.node("#coin").dataset.skin;
+  assert.match(selected,/^(cat|goose)$/);
+  const next=launch(true,false,"pilot",page.storage);
+  assert.equal(next.node("#coin").dataset.skin,selected);
+  assert.equal(next.node("#meter").value,2);
 });

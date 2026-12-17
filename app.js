@@ -102,6 +102,8 @@ function drawAlbum(){
   $("#album").disabled=busy;
   $("#albumTitle").textContent=ru?"Мои монеты":"My coins";
   $("#close").ariaLabel=ru?"Закрыть":"Close";
+  updateTracker(ru,n);
+  if(!$("#sheet").open) return;
   const list=$("#choices");
   list.replaceChildren();
   for(const [id,r,e,color] of skins){
@@ -143,12 +145,23 @@ function drawAlbum(){
     };
     list.append(button);
   }
-  const left=(n===1?4:45)-album.step;
+}
+function updateTracker(ru,n){
+  const goal=n===1?4:45;
   const today=album.day===new Date().toISOString().slice(0,10)?album.used:0;
-  $("#rules").textContent=(n===3?(ru?"Все монеты открыты":"Collection complete"):
-    (ru?"До гарантии — "+left+" попыток. ":"Guaranteed within "+left+" attempts. ")+
-    (n===2?(ru?"Шанс 3% за попытку. ":"3% per attempt. "):"")+
-    (ru?"Сегодня "+today+"/12 бросков с наградными попытками. Третий даёт ещё три. Сброс в 00:00 UTC.":"Today "+today+"/12 eligible flips. Flip three adds three bonus attempts. Resets at 00:00 UTC."))+
+  const earned=today+(today>=3?3:0);
+  const label=n===3?(ru?"Коллекция собрана":"Collection complete"):
+    (ru?"До гарантии осталось — ":"Attempts until guaranteed unlock · ")+(goal-album.step);
+  $("#goal").textContent=label;
+  $("#meter").max=n===3?3:goal;
+  $("#meter").value=n===3?3:album.step;
+  $("#meter").setAttribute("aria-label",label);
+  $("#daily").textContent=n===3?(ru?"Открыты все 3 монеты":"All 3 coins unlocked"):
+    (ru?"Попытки сегодня · ":"Attempts today · ")+earned+"/15";
+  $("#rules").textContent=(n===3?"":
+    (n===2?(ru?"Шанс за попытку — 3%. ":"3% chance per attempt. "):"")+
+    (today===12?(ru?"Новые попытки в 00:00 UTC. Броски без ограничений.":"Attempts reset at 00:00 UTC. Keep flipping for free."):
+    (ru?"Первые 12 бросков дня дают по попытке. За третий ещё +3. Сброс в 00:00 UTC.":"One attempt per flip for the first 12 flips. Flip three adds 3 extra. Resets at 00:00 UTC.")))+
     (volatile?(ru?" Прогресс только в этой вкладке.":" Session only."):"");
 }
 function reward(){
@@ -162,6 +175,7 @@ function reward(){
 }
 
 function render(){
+  if(pilot && album) $("#album").disabled=busy;
   if(pilot && album && !busy) drawAlbum();
   const w = words[language];
   document.documentElement.lang = language;
@@ -299,7 +313,30 @@ function playRecording(ctx,output,at,launch,short){
   source.start(at,launch ? 0 : .5,launch ? .48 : short ? .13 : .60);
 }
 
+// Short synthesized calls, routed through the same mute bus as gold.
+function callSound(ctx,output,at,id,short){
+  const goose=id==="goose";
+  const duration=short ? .11 : goose ? .13 : .32;
+  for(let i=0;i<(goose&&!short?2:1);i++){
+    const start=at+.17*i;
+    const tone=ctx.createOscillator(),gain=ctx.createGain();
+    tone.type=goose?"triangle":"sine";
+    tone.frequency.setValueAtTime(goose?390:530,start);
+    tone.frequency.exponentialRampToValueAtTime(goose?530-i*70:890,start+duration*.3);
+    tone.frequency.exponentialRampToValueAtTime(goose?275:410,start+duration);
+    gain.gain.setValueAtTime(0,start);
+    gain.gain.linearRampToValueAtTime(short ? .045 : .09,start+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+    tone.connect(gain).connect(output);
+    tone.start(start);tone.stop(start+duration);
+  }
+}
 function playCoin(ctx,output,at,launch,short){
+  if(pilot && !launch && coin.dataset.skin!=="gold"){
+    strike(ctx,output,at,.45,.12,false);
+    callSound(ctx,output,at+.035,coin.dataset.skin,short);
+    return;
+  }
   if(recording) return playRecording(ctx,output,at,launch,short);
   if(launch){
     strike(ctx,output,at,.34,.09,true);
@@ -367,6 +404,7 @@ async function motion(duration, sample){
 async function flip(){
   if(busy){ logQA("tap_ignored"); return; }
   if(pilot && !$("#album").hidden && coin.dataset.skin!==album.selected) paint();
+  if(pilot && speaker) mute();
   logQA("flip_start");
   cancelAd("next-flip");
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
@@ -524,7 +562,7 @@ if(pilot){
   sheetImage.src="skins/1.webp";
   loadAlbum();
   $("#album").hidden=false;
-  $("#album").onclick=()=>{if(!busy){paint();render();$("#sheet").showModal();}};
+  $("#album").onclick=()=>{if(!busy){paint();$("#sheet").showModal();render();}};
   $("#close").onclick=()=>$("#sheet").close();
 }
 render();

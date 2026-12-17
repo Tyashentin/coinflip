@@ -61,6 +61,16 @@ b{color:white;margin-left:6px}
 #choices svg{width:52px;height:52px}
 #choices small{margin-left:auto}
 #rules{display:block;line-height:1.55}
+
+#tracker{background:#0b0e19;border-radius:16px;padding:16px;text-align:left;margin:16px 0 10px}
+#goal{font-weight:650;font-size:15px;color:#ffe0a1}
+#meter{display:block;width:100%;height:8px;border:0;border-radius:9px;background:#303444;overflow:hidden;margin:12px 0;color:#ffd37e;accent-color:#ffd37e}
+#meter::-webkit-progress-bar{background:#303444}
+#meter::-webkit-progress-value{background:linear-gradient(90deg,#ffb35f,#ffe6aa);border-radius:9px}
+#daily,#rules{font-size:13px;line-height:1.5}
+#choices button.chosen small{color:var(--accent)}
+#choices button:focus-visible{outline:2px solid #fff}
+@media(max-width:370px){#sheet{padding:14px}#choices button{padding:8px;gap:6px;font-size:13px}}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js?59" async></script>
 <main>
@@ -74,9 +84,9 @@ b{color:white;margin-left:6px}
 <div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
 <button hidden id="album"></button>
 </section>
-<dialog id="sheet" aria-labelledby="albumTitle"><header><h2 id="albumTitle"></h2><button id="close">✕</button></header><div id="choices"></div><small id="rules"></small></dialog>
+<dialog id="sheet" aria-labelledby="albumTitle"><header><h2 id="albumTitle"></h2><button id="close">✕</button></header><div id="choices"></div><div id="tracker"><div id="goal"></div><progress id="meter"></progress><small id="daily"></small></div><small id="rules"></small></dialog>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
 <button hidden id="export"></button>
 </main>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </html>

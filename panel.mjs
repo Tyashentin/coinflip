@@ -26,16 +26,19 @@ export function summarize(groups,through){
       if(opened>end) continue;
       first=Math.min(first,opened);
       sessions++;
-      if(!r.completed) empty++;
-      else if(r.firstResultMs<=10000) fast++;
-      let sum=0;
+      let sum=0, inWindow=0;
       for(const [date,count] of Object.entries(r.days)){
         const d=day(date);
         if(d<opened||!Number.isSafeInteger(count)||count<1) throw Error("Invalid daily count");
         sum+=count;
-        if(d<=end) totals.set(d,(totals.get(d)||0)+count);
+        if(d<=end){
+          inWindow+=count;
+          totals.set(d,(totals.get(d)||0)+count);
+        }
       }
       if(sum!==r.completed) throw Error("Incomplete report");
+      if(!inWindow) empty++;
+      else if(r.firstResultMs<=10000) fast++;
     }
     if(first+7<=end){
       mature++;

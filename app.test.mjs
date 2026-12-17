@@ -8,7 +8,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
 const boot = read("index.html").match(/<script>([\s\S]*?)<\/script>/)[1];
 const app = read("app.js");
 
-function launch(qa, failWrite=false){
+function launch(qa, failWrite=false, mode="normal"){
   const nodes = new Map(), timers = new Map(), scripts = [], handlers = {};
   const element = () => ({style:{}, append(){}, setAttribute(){},
     addEventListener(){}, querySelectorAll(){ return []; }});
@@ -26,7 +26,7 @@ function launch(qa, failWrite=false){
   const context={
     document, URLSearchParams, location:{protocol:"https:",search:qa?"?qa=1":""},
     navigator:{language:"ru"}, performance:{timeOrigin:1000000,now:()=>time-1000000},
-    Date:class extends Date {static now(){return time;}}, matchMedia:()=>({matches:true}),
+    Date:class extends Date {static now(){return time;}}, matchMedia:()=>({matches:mode!=="interrupt"}),
     crypto:{getRandomValues(bytes){bytes[0]=draws++;return bytes;}},
     addEventListener(key,fn){handlers[key]=fn;},
     localStorage:{getItem:key=>storage.get(key)??null,setItem:(k,v)=>{if(failWrite && k==="coinflip.lastAd") throw Error();storage.set(k,v);}},
@@ -41,6 +41,16 @@ function launch(qa, failWrite=false){
       return {showAd(){shows++;callbacks.onShowReward();}};
     }}};
   }
+  if(mode==="interrupt"){
+    document.querySelector("#shadow").animate=()=>({});
+    document.querySelector("#coin").animate=()=>({finished:Promise.reject(Error("cancelled"))});
+  }
+  if(mode==="offline") delete context.tads;
+  if(mode==="initError") context.tads.ads.init=async()=>{throw Error("offline");};
+  if(mode==="first") storage.clear();
+  if(mode==="noFill") context.tads.ads.init=async options=>({
+    showAd(){shows++;options.onAdsNotFound();}
+  });
   runInNewContext(boot,context);
   runInNewContext(app,context);
   const click=key=>document.querySelector(key).onclick();
@@ -59,7 +69,7 @@ function launch(qa, failWrite=false){
     await advance(150);
     await pending;
   }
-  return {flip,advance,scripts,qa:context.__coinflipQA,draws:()=>draws,
+  return {completed:()=>runInNewContext("counts[0]+counts[1]",context),flip,advance,scripts,qa:context.__coinflipQA,draws:()=>draws,
     shows:()=>shows, pending:()=>timers.size,
     hide(){document.hidden=true;handlers.visibilitychange();document.hidden=false;}};
 }
@@ -127,4 +137,42 @@ test("D7 uses mature participants and counts zero sessions in the funnel",()=>{
   assert.equal(r.fastRate,.8);
   assert.equal(r.participantDays["1000+"],1);
   assert.equal(summarize(groups,"2025-01-07").d7,null);
+});
+
+test("Interrupted flight settles once and releases the next flip",async()=>{
+  const page=launch(true,false,"interrupt");
+  await page.flip();
+  await page.flip();
+  assert.equal(page.qa.report().interrupted,2);
+  assert.equal(page.completed(),2);
+  assert.equal(page.qa.state().busy,false);
+  assert.equal(page.draws(),2);
+});
+
+for(const mode of ["offline","initError","first","noFill"]){
+  test("100 results with TADS scenario "+mode,async()=>{
+    const page=launch(false,false,mode);
+    for(let i=0;i<100;i++){
+      await page.flip();
+      if(page.pending()) await page.advance(1500);
+    }
+    assert.equal(page.completed(),100);
+    assert.equal(page.shows(),mode==="noFill"?50:0);
+  });
+}
+
+test("UTC cutoff excludes a fast result just after midnight",async()=>{
+  const page=launch(true);
+  await page.advance(86400000-1000000-50);
+  await page.flip();
+  const r=page.qa.report();
+  assert.equal(r.days["1970-01-02"],1);
+  // A separate navigation ending the same day, opened 50 ms before midnight.
+  const groups=[[{...r,firstResultMs:150,elapsedMs:150}]];
+  const before=summarize(groups,"1970-01-01");
+  assert.equal(before.fast,0);
+  assert.equal(before.empty,1);
+  const after=summarize(groups,"1970-01-02");
+  assert.equal(after.fast,1);
+  assert.equal(after.empty,0);
 });

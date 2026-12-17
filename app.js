@@ -1,5 +1,15 @@
 // Настройки владельца. Токен бота сюда не вставлять!
 const appLink = "https://t.me/FlipMyCoinBot?startapp";
+// Только память текущей страницы. Время от начала навигации.
+const events = [];
+let firstResultMs = null;
+function logQA(event){
+  if(!qaMode) return;
+  const ms = Math.round(performance.now());
+  if(event === "flip_result" && firstResultMs === null) firstResultMs = ms;
+  if(events.length >= 4096) events.shift();
+  events.push(Object.freeze({event, ms, completed: counts[0]+counts[1]}));
+}
 
 const $ = selector => document.querySelector(selector);
 const coin = $("#coin");
@@ -213,9 +223,9 @@ async function motion(duration, sample){
 }
 
 async function flip(){
-  if(busy) return;
-  if(adStatus==="scheduled") adStatus="next-flip";
-  clearTimeout(pendingAd);
+  if(busy){ logQA("tap_ignored"); return; }
+  logQA("flip_start");
+  cancelAd("next-flip");
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
   const start = result===1 ? 180 : 0;
   const end = 1440 + next*180;
@@ -238,6 +248,7 @@ async function flip(){
       await motion(settleTime,t=>settle(t,end));
     }
   } catch(error){
+    logQA("animation_interrupted");
     console.warn("Animation interrupted",error);
   } finally {
     coin.style.transform=pose(next*180+13,-12,0);
@@ -245,6 +256,7 @@ async function flip(){
     counts[next]++;
     busy=false;
     render();
+    logQA("flip_result");
     afterResult();
   }
 }
@@ -261,17 +273,24 @@ $("#share").onclick = async ()=>{
   window.open(link,"_blank","noopener");
 };
 
-let adStatus = "telegram", requestUntil = 0;
-const brand = $("header strong");
-brand.onclick = () => {
-  let seconds = 0;
-  try { seconds = Math.max(0, Math.ceil((Number(localStorage.getItem(lastAd))+180000-Date.now())/1000)); } catch {}
-  $("p").textContent = "TADS v12 · " + adStatus + (seconds ? " · "+seconds+"s" : "");
-};
+let adStatus = qaMode ? "qa-disabled" : "telegram", requestUntil = 0;
+function cancelAd(reason){
+  if(pendingAd == null) return;
+  clearTimeout(pendingAd);
+  pendingAd = null;
+  adStatus = reason;
+  render();
+}
+document.addEventListener("visibilitychange",()=>{
+  logQA(document.hidden ? "hidden" : "visible");
+  if(document.hidden) cancelAd("background");
+});
+window.addEventListener("pagehide",()=>cancelAd("pagehide"));
 let controller, pendingAd, eligible = false;
 const lastAd = "coinflip.lastAd";
 
 function prepareAds(){
+  if(qaMode){ adStatus="qa-disabled"; return; }
   adStatus = "telegram-data";
   if (!tg.initData || location.protocol !== "https:") return;
   try {
@@ -300,6 +319,7 @@ function prepareAds(){
 }
 
 function canShow(){
+  if(qaMode) return false;
   try {
     return Date.now() >= requestUntil && controller && !document.hidden && !busy &&
       Date.now() - Number(localStorage.getItem(lastAd)) >= 180000;
@@ -313,7 +333,11 @@ function afterResult(){
   const start = Date.now();
   pendingAd = setTimeout(async () => {
     render();
-    if (!canShow() || Date.now()-start > 2500) return;
+    pendingAd = null;
+    if (!canShow() || Date.now()-start > 2500) {
+      adStatus="expired";
+      return;
+    }
     try {
       adStatus="request";
       requestUntil=Date.now()+30000;
@@ -332,7 +356,7 @@ function init(){
   const sdk=window.Telegram?.WebApp;
   if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
   tg=sdk;
-  if(!manual && tg.initDataUnsafe.user?.language_code)
+  if(!manual && tg.initDataUnsafe?.user?.language_code)
     language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
   render();
   tg.ready();
@@ -343,3 +367,22 @@ render();
 init();
 document.querySelector('script[src*="telegram.org/js/"]').addEventListener("load",init);
 
+// QA hooks are available only in the explicit ?qa=1 mode and never send data.
+if(qaMode){
+  logQA("app_open");
+  $("header strong").onclick = ()=>{
+    const time = firstResultMs === null ? "—" : firstResultMs+" ms";
+    $("p").textContent = language === "ru" ? "QA · Первый результат за "+time.replace("ms","мс") : "QA · First result in "+time;
+  };
+  Object.defineProperty(window,"__coinflipQA",{
+    configurable:false,
+    value:Object.freeze({
+      state:()=>Object.freeze({
+        result, busy, counts:[...counts], language, soundEnabled:enabled,
+        ads:adStatus, qaMode, firstResultMs, version:13
+      }),
+      events:()=>events.slice(),
+      flip
+    })
+  });
+}

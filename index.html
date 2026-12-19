@@ -4,7 +4,53 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CoinFlip</title>
-<script>const query = new URLSearchParams(location.search); let qaMode = query.get("qa") === "1" || query.get("tgWebAppStartParam") === "qa";</script>
+<script>var qaMode = (function(){
+  var a=/(?:^|[?&])qa=([^&]*)/.exec(location.search);
+  var b=/(?:^|[?&])tgWebAppStartParam=([^&]*)/.exec(location.search);
+  function value(match){try{return match ? decodeURIComponent(match[1]) : ""; }catch(e){return "";}}
+  return value(a)==="1" || value(b)==="qa";
+})();
+(function(){
+  var mounted=false, complete=false, notified=null, timer=null;
+  function ready(){
+    if(!mounted)return;
+    try {
+      var sdk=window.Telegram && window.Telegram.WebApp;
+      if(sdk && sdk!==notified && (sdk.platform!=="unknown" || sdk.initData) && typeof sdk.ready==="function"){
+        sdk.ready(); notified=sdk;
+      }
+    } catch(e) { /* Bridge failure must not prevent displaying the page. */ }
+  }
+  function failed(){
+    if(!mounted||complete)return;
+    var status=document.querySelector("#startup-status"), reload=document.querySelector("#startup-reload");
+    if(status){status.hidden=false;status.textContent="Не удалось загрузить приложение. / Unable to load CoinFlip.";}
+    if(reload)reload.hidden=false;
+    ready();
+  }
+  function mount(){
+    if(mounted)return;
+    mounted=true;
+    var reload=document.querySelector("#startup-reload");
+    if(reload)reload.onclick=function(){location.reload();};
+    ready();
+    timer=setTimeout(failed,8000);
+  }
+  function done(){
+    if(complete)return;
+    complete=true;
+    if(timer!==null)clearTimeout(timer);
+    var status=document.querySelector("#startup-status"), reload=document.querySelector("#startup-reload");
+    if(status)status.hidden=true;
+    if(reload)reload.hidden=true;
+    var controls=document.querySelectorAll("#stage,#flip,#sound,#lang,#share");
+    for(var i=0;i<controls.length;i++)controls[i].disabled=false;
+    ready();
+  }
+  window.CoinFlipBoot={mount:mount,ready:ready,done:done,failed:failed};
+  window.addEventListener("error",failed);
+})();
+</script>
 <link rel="preload" as="image" href="eagle.webp">
 <link rel="preload" as="image" href="tails.webp">
 <style>
@@ -41,20 +87,28 @@ b{color:white;margin-left:6px}
 @media(max-height:650px){section{padding:8px 0}.row{margin-top:10px}#stage{--d:min(52vw,28vh)}#flip{height:50px}}
 
 #share{margin:0 auto;background:none}
+#coin:empty{border-radius:50%;background:radial-gradient(circle,#ffe8ae,#dba744 74%,#9c5714 76%,#ffca64 82%)}
+#startup-status{min-height:1.5em}
+#startup-reload{margin:8px auto}
+button:disabled{opacity:.68;cursor:default}
 </style>
-<script src="https://telegram.org/js/telegram-web-app.js?59" async></script>
+<script src="https://telegram.org/js/telegram-web-app.js?59" async onload="window.CoinFlipBoot.ready()"></script>
 <main>
 <header><strong>Coin<span>Flip</span></strong>
-<button id="sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 9 6 6m0-6-6 6"/></svg></button>
-<button id="lang"></button></header>
+<button disabled id="sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 9 6 6m0-6-6 6"/></svg></button>
+<button disabled id="lang">EN</button></header>
 <section>
-<h1 aria-live="polite"></h1><p></p>
-<button id="stage"><span id="shadow"></span><span id="coin"></span></button>
-<button id="flip"></button>
-<div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
+<h1 aria-live="polite">Орёл или решка?</h1><p>Шансы равны • 50 / 50</p>
+<button disabled id="stage"><span id="shadow"></span><span id="coin"></span></button>
+<button disabled id="flip">Подбросить</button>
+<div class="row"><span><span id="heads">Орёл</span><b>0</b></span>·<span><span id="tails">Решка</span><b>0</b></span></div>
 </section>
-<button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
+<button disabled id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
 <button hidden id="export"></button>
+<p id="startup-status" role="status">Загрузка… / Loading…</p>
+<button hidden id="startup-reload">Повторить загрузку / Reload</button>
+<noscript>Для запуска включите JavaScript. / JavaScript required.</noscript>
 </main>
-<script src="app.js?v=r0-371a5dff30f7"></script>
+<script>window.CoinFlipBoot.mount();</script>
+<script src="app.js?v=r0-d686aa2624ac" onerror="window.CoinFlipBoot.failed()"></script>
 </html>

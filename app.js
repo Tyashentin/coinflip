@@ -41,7 +41,7 @@ const words = {
   ru:["Орёл","Решка","Орёл или решка?","Монета в воздухе…","Шансы равны • 50 / 50","Подбросить","Поделиться","Звук","Сначала опубликуйте приложение или укажите ссылку в app.js"],
   en:["Heads","Tails","Heads or tails?","Flipping…","Equal odds • 50 / 50","Flip coin","Share","Sound","Publish the app or set its link in app.js first"]
 };
-let language = navigator.language.startsWith("ru") ? "ru" : "en";
+let language = String(navigator.language || "ru").startsWith("ru") ? "ru" : "en";
 let result = 2, busy = false, enabled = true, audio, tg, manual = false;
 const counts = [0,0];
 
@@ -301,15 +301,17 @@ const adStatus = "qa-disabled";
 document.addEventListener("visibilitychange",()=>logQA(document.hidden ? "hidden" : "visible"));
 
 function init(){
-  const sdk=window.Telegram?.WebApp;
-  if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
-  tg=sdk;
-  if(tg.initDataUnsafe?.start_param === "qa") enableQA();
-  if(!manual && tg.initDataUnsafe?.user?.language_code)
-    language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
-  render();
-  try { tg.ready(); } catch {}
-  try { tg.expand(); } catch {}
+  window.CoinFlipBoot.ready();
+  try {
+    const sdk=window.Telegram?.WebApp;
+    if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
+    tg=sdk;
+    if(!manual && typeof tg.initDataUnsafe?.user?.language_code==="string")
+      language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
+    if(tg.initDataUnsafe?.start_param === "qa") enableQA();
+    render();
+    try { tg.expand(); } catch {}
+  } catch(error){console.warn("Telegram initialization unavailable",error);}
 }
 render();
 init();
@@ -348,3 +350,4 @@ function enableQA(){
 }
 
 if(qaMode) enableQA();
+window.CoinFlipBoot.done();

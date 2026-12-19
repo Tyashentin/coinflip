@@ -126,3 +126,106 @@ test('reject current-day cutoff and future-dated reports',()=>{
   assert.throws(()=>summarize([[report(tomorrow)]],b),/future/i);
   assert.throws(()=>summarize([[report(a,1,{days:{[tomorrow]:1}})]],b),/invalid/i);
 });
+
+const telegram=(platform)=>({source:'telegram',platform});
+const c='2025-01-03', end='2025-01-10';
+const segment=(s,dimension,key)=>s.breakdowns[dimension].find(row=>row.key===key);
+
+test('cross-device return: overall D7 counts each folder once; cohort follows first opening, not return device',()=>{
+  const groups=[
+    [report(a,0,telegram('ios')),report(b,3,telegram('android')),report(b,2)],
+    [report(a,1,telegram('android')),report(b,0,telegram('android'))],
+    [report(b,2,telegram('tdesktop'))]
+  ];
+  const s=summarize(groups,b,{from:a});
+  assert.deepEqual([s.from,s.through,s.windowDays,s.sessions,s.participants,s.cohortSize,s.mature,s.returned,s.d7],
+    [a,b,8,6,3,3,2,1,.5]);
+  assert.deepEqual([s.empty,s.fast,s.completed],[2,4,8]);
+  const ios=segment(s,'platform','ios'),android=segment(s,'platform','android');
+  assert.deepEqual([ios.sessions,ios.empty,ios.mature,ios.returned,ios.d7],[1,1,1,1,1]);
+  assert.deepEqual([android.sessions,android.participants,android.mature,android.returned,android.d7],[3,2,1,0,0]);
+  assert.deepEqual([segment(s,'platform','browser').mature,segment(s,'platform','tdesktop').cohortSize],[0,1]);
+  assert.equal(segment(s,'source','telegram').returned,1);
+  assert.equal(segment(s,'version','14').mature,2);
+  for(const dimension of Object.keys(s.breakdowns)){
+    for(const metric of ['sessions','empty','fast','completed','cohortSize','mature','returned'])
+      assert.equal(s.breakdowns[dimension].reduce((sum,row)=>sum+row[metric],0),s[metric],dimension+' '+metric);
+  }
+});
+
+test('same first UTC day on multiple platforms is ambiguous, while a shared source remains unambiguous',()=>{
+  const g=[[report(a,0,telegram('ios')),report(a,1,telegram('android')),report(b)]];
+  const s=summarize(g,b,{from:a});
+  const mixed=segment(s,'platform','ambiguous');
+  assert.deepEqual([mixed.sessions,mixed.cohortSize,mixed.mature,mixed.returned,mixed.d7],[0,1,1,1,1]);
+  assert.equal(segment(s,'source','telegram').mature,1);
+  assert.equal(segment(s,'platform','ios').mature,0);
+  assert.equal(segment(s,'platform','android').mature,0);
+  assert.equal(s.participants,1);
+  assert.deepEqual(s,summarize([g[0].slice().reverse()],b,{from:a}));
+});
+
+test('fixed UTC window excludes earlier cohort/session but retains results falling within it',()=>{
+  const g=[
+    [report(a,3,{elapsedMs:3*86400000,days:{[a]:1,[c]:2}}),report(b,2,telegram('ios'))],
+    [report(c,0,telegram('android')),report(end,100,telegram('tdesktop'))],
+    [report('2025-01-11',1)]
+  ];
+  const s=summarize(g,end,{from:c});
+  assert.deepEqual([s.windowDays,s.sessions,s.participants,s.cohortSize,s.mature,s.returned,s.completed,s.empty],
+    [8,3,2,1,1,1,104,1]);
+  assert.equal(segment(s,'platform','browser').sessions,0);
+  assert.equal(segment(s,'platform','browser').completed,2);
+  assert.equal(segment(s,'platform','android').returned,1);
+  assert.equal(segment(s,'platform','ios').mature,0);
+  assert.equal(s.participantDays['1–2'],2);
+  assert.equal(s.participantDays['100–999'],1);
+  assert.equal(segment(s,'platform','browser').participantDays['1–2'],1);
+});
+
+test('day buckets combine different platforms for a participant, not their segment buckets',()=>{
+  const s=summarize([[report(a,2,telegram('ios')),report(a,2,telegram('android'))]],a,{from:a});
+  assert.equal(s.participantDays['3–11'],1);
+  assert.equal(s.participantDays['1–2'],0);
+  assert.equal(segment(s,'platform','ios').participantDays['1–2'],1);
+  assert.equal(segment(s,'platform','android').participantDays['1–2'],1);
+  assert.equal(s.participants,1);
+  assert.equal(s.cohortSize,1);
+  assert.equal(s.d7,null);
+});
+
+test('explicit window is inclusive, refuses backwards and invalid windows, and validates outside-window data',()=>{
+  const s=summarize([[report(a,1),report(b,0)]],b,{from:b});
+  assert.deepEqual([s.windowDays,s.sessions,s.empty,s.cohortSize,s.d7],[1,1,1,0,null]);
+  assert.throws(()=>summarize([],a,{from:b}),/window|date/i);
+  assert.throws(()=>summarize([],a,{from:'2025-02-30'}),/date/i);
+  assert.throws(()=>summarize([[report(a,1,{days:null})]],b,{from:b}),/invalid/i);
+  assert.throws(()=>summarize([[report(a),report(a)]],b,{from:b}),/duplicate/i);
+});
+
+test('no explicit start retains legacy all-history results; no samples produce null rates and empty rows',()=>{
+  const s=summarize([[report(a,1),report(b,0)]],b);
+  assert.deepEqual([s.from,s.windowDays,s.sessions,s.fast,s.mature,s.returned],[null,null,2,1,1,0]);
+  assert.equal(segment(s,'source','browser').sessions,2);
+  const e=summarize([],b,{from:a});
+  assert.deepEqual([e.sessions,e.participants,e.cohortSize,e.completed,e.d7,e.fastRate],[0,0,0,0,null,null]);
+  assert.deepEqual(e.breakdowns,{platform:[],source:[],version:[]});
+});
+
+test('CLI accepts --from date without exposing raw paths; window flag requires one valid date',()=>{
+  const root=mkdtempSync(join(tmpdir(),'cf-panel-'));
+  try{
+    const dir=join(root,'PRIVATE_FOLDER');mkdirSync(dir);
+    writeFileSync(join(dir,'old.json'),JSON.stringify(report(a,1)));
+    writeFileSync(join(dir,'new.json'),JSON.stringify(report(b,0)));
+    const cli=(extra)=>spawnSync(process.execPath,[new URL('./panel.mjs',import.meta.url).pathname,root,b,...extra],{encoding:'utf8'});
+    const ok=cli(['--from',b]);
+    assert.equal(ok.status,0);
+    assert.doesNotMatch(ok.stdout,/PRIVATE_FOLDER|cf-panel-/);
+    const s=JSON.parse(ok.stdout);
+    assert.deepEqual([s.from,s.windowDays,s.sessions,s.empty,s.cohortSize],[b,1,1,1,0]);
+    for(const args of [['--from'],['--from','2025-02-30'],['--unknown',a],['--from',a,'extra']]){
+      const invalid=cli(args);assert.equal(invalid.status,1);assert.equal(invalid.stdout,'');
+    }
+  }finally{rmSync(root,{recursive:true,force:true})}
+});

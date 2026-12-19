@@ -59,42 +59,106 @@ function atReport(group,index,fn){
     fail("Participant "+(group+1)+", report "+(index+1)+": "+message);
   }
 }
-export function summarize(groups,through){
+// Session metrics use the report's platform/source/version. Cohorts are
+// assigned once, by the first observed UTC day across all of a participant's
+// exports, even if they return on another device. Ties are not guessed.
+const dimensions={
+  platform:r=>r.platform,
+  source:r=>r.source,
+  version:r=>String(r.version)
+};
+function metrics(){
+  return {sessions:0,participants:0,empty:0,fast:0,completed:0,
+    cohortSize:0,mature:0,returned:0,
+    participantDays:{"1–2":0,"3–11":0,"12–99":0,"100–999":0,"1000+":0}};
+}
+function finish(m){
+  return {...m,fastRate:ratio(m.fast,m.sessions),d7:ratio(m.returned,m.mature)};
+}
+function cohort(m,mature,returned){
+  m.cohortSize++;
+  if(mature){
+    m.mature++;
+    if(returned) m.returned++;
+  }
+}
+export function summarize(groups,through,options={}){
   const end=day(through),today=Math.floor(Date.now()/DAY);
   if(end>=today) fail("Use a completed UTC day");
+  if(!isRecord(options)||Object.keys(options).some(k=>k!=="from")) fail("Invalid window options");
+  const from=options.from===undefined?null:options.from;
+  const start=from===null?-Infinity:day(from);
+  if(start>end) fail("Invalid UTC window: from must be on or before through");
   if(!Array.isArray(groups)||groups.some(g=>!Array.isArray(g))) fail("Invalid participant groups");
-  let sessions=0,fast=0,empty=0,mature=0,returned=0;
-  const buckets={"1–2":0,"3–11":0,"12–99":0,"100–999":0,"1000+":0};
+  const total=metrics();
+  const segments=Object.fromEntries(Object.keys(dimensions).map(d=>[d,new Map()]));
+  function getSegment(d,key){
+    const map=segments[d];
+    if(!map.has(key)) map.set(key,metrics());
+    return map.get(key);
+  }
   for(const [gi,group] of groups.entries()){
-    const totals=new Map(),seen=new Set();
-    let first=Infinity;
+    const activity=new Map(),seen=new Set();
+    let first=Infinity,firstKeys={};
+    function participantActivity(m){
+      if(!activity.has(m)) activity.set(m,{daily:new Map(),hadSession:false});
+      return activity.get(m);
+    }
+    function record(m,r,openedInWindow,daily,inWindow){
+      if(!openedInWindow&&!inWindow) return;
+      const local=participantActivity(m);
+      if(openedInWindow){
+        local.hadSession=true;
+        m.sessions++;
+        if(!inWindow) m.empty++;
+        else if(r.firstResultMs<=10000) m.fast++;
+      }
+      m.completed=add(m.completed,inWindow);
+      for(const [d,count] of daily) local.daily.set(d,add(local.daily.get(d)||0,count));
+    }
     for(const [ri,r] of group.entries()){
       atReport(gi,ri,()=>{
         const {opened,daily,key}=validate(r,today);
         if(seen.has(key)) fail("Duplicate or indistinguishable report: review exports for this participant");
         seen.add(key);
-        if(opened>end) return;
-        first=Math.min(first,opened);
-        sessions++;
-        let inWindow=0;
-        for(const [d,count] of daily){
-          if(d<=end){
-            inWindow=add(inWindow,count);
-            totals.set(d,add(totals.get(d)||0,count));
-          }
+        const keys=Object.fromEntries(Object.entries(dimensions).map(([d,get])=>[d,get(r)]));
+        if(opened<first){
+          first=opened;
+          firstKeys=Object.fromEntries(Object.keys(dimensions).map(d=>[d,new Set()]));
         }
-        if(!inWindow) empty++;
-        else if(r.firstResultMs<=10000) fast++;
+        if(opened===first) for(const [d,k] of Object.entries(keys)) firstKeys[d].add(k);
+        if(opened>end) return;
+        const openedInWindow=opened>=start;
+        const days=daily.filter(([d])=>d>=start&&d<=end);
+        let inWindow=0;
+        for(const [,count] of days) inWindow=add(inWindow,count);
+        record(total,r,openedInWindow,days,inWindow);
+        if(openedInWindow||inWindow){
+          for(const [d,k] of Object.entries(keys))
+            record(getSegment(d,k),r,openedInWindow,days,inWindow);
+        }
       });
     }
-    if(first+7<=end){
-      mature++;
-      if(totals.has(first+7)) returned++;
+    // Deduplicate folder counts and participant-day buckets within each
+    // segment, but compute overall metrics separately (segments can overlap).
+    for(const [m,local] of activity){
+      if(local.hadSession) m.participants++;
+      for(const n of local.daily.values())
+        m.participantDays[n<3?"1–2":n<12?"3–11":n<100?"12–99":n<1000?"100–999":"1000+"]++;
     }
-    for(const n of totals.values()) buckets[n<3?"1–2":n<12?"3–11":n<100?"12–99":n<1000?"100–999":"1000+"]++;
+    if(first>=start&&first<=end){
+      const mature=first+7<=end;
+      const returned=mature&&!!activity.get(total)?.daily.has(first+7);
+      cohort(total,mature,returned);
+      for(const [d,set] of Object.entries(firstKeys)){
+        const key=set.size===1?[...set][0]:"ambiguous";
+        cohort(getSegment(d,key),mature,returned);
+      }
+    }
   }
-  return {through,sessions,empty,fast,fastRate:ratio(fast,sessions),mature,returned,
-    d7:ratio(returned,mature),participantDays:buckets};
+  const breakdowns=Object.fromEntries(Object.entries(segments).map(([d,map])=>[d,
+    [...map].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([key,m])=>({key,...finish(m)}))]));
+  return {from,through,windowDays:from===null?null:end-start+1,...finish(total),breakdowns};
 }
 const byName=(a,b)=>a.name<b.name?-1:a.name>b.name?1:0;
 function loadGroups(root){
@@ -117,8 +181,10 @@ function loadGroups(root){
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const [root,through,...extra]=process.argv.slice(2);
-    if(!root||!through||extra.length) fail("Usage: node panel.mjs <participant-directory> <YYYY-MM-DD>");
-    console.log(JSON.stringify(summarize(loadGroups(root),through),null,2));
+    if(!root||!through||(extra.length!==0&&(extra.length!==2||extra[0]!=="--from")))
+      fail("Usage: node panel.mjs <participant-directory> <YYYY-MM-DD> [--from YYYY-MM-DD]");
+    const options=extra.length?{from:extra[1]}:{};
+    console.log(JSON.stringify(summarize(loadGroups(root),through,options),null,2));
   }catch(err){
     console.error("Panel: "+(err instanceof PanelError?err.message:"Unexpected import failure"));
     process.exitCode=1;

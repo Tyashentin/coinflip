@@ -83,7 +83,8 @@ function launch(qa, failWrite=false, mode="normal",saved){
   }
   return {click,storage,node:document.querySelector,completed:()=>runInNewContext("counts[0]+counts[1]",context),flip,advance,scripts,qa:context.__coinflipQA,draws:()=>draws,
     shows:()=>shows, pending:()=>timers.size,
-    hide(){document.hidden=true;handlers.visibilitychange();document.hidden=false;}};
+    hide(){document.hidden=true;handlers.visibilitychange();document.hidden=false;},
+    leave(){handlers.pagehide();}};
 }
 
 test("QA without Telegram: 1000 results despite double taps, no TADS",async()=>{
@@ -228,4 +229,24 @@ test("R1 gallery: third flip unlocks a coin, reload preserves selection, no TADS
   const next=launch(true,false,"pilot",page.storage);
   assert.equal(next.node("#coin").dataset.skin,selected);
   assert.equal(next.node("#meter").value,2);
+});
+
+for(const mode of ["offline","initError","first","noFill"]){
+  test("1000 results under mock TADS scenario "+mode,async()=>{
+    const page=launch(false,false,mode);
+    for(let i=0;i<1000;i++){
+      await page.flip();
+      if(page.pending()) await page.advance(1500);
+    }
+    assert.equal(page.completed(),1000);
+    assert.equal(page.shows(),mode==="noFill"?500:0);
+    assert.equal(page.pending(),0);
+  });
+}
+test("pagehide cancels pending mock ad, result remains counted",async()=>{
+  const page=launch(false);
+  await page.flip();await page.flip();
+  assert.equal(page.pending(),1);
+  page.leave();assert.equal(page.pending(),0);assert.equal(page.shows(),0);
+  assert.equal(page.completed(),2);
 });

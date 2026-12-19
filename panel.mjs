@@ -70,10 +70,17 @@ const dimensions={
 function metrics(){
   return {sessions:0,participants:0,empty:0,fast:0,completed:0,
     cohortSize:0,mature:0,returned:0,
+    timing:{firstResultSamples:0,firstResultMsTotal:0,completeSessionSamples:0,
+      uncertainEndSamples:0,elapsedMsTotal:0,ignoredTaps:0,interrupted:0,gaps:0,gapMs:0},
     participantDays:{"1–2":0,"3–11":0,"12–99":0,"100–999":0,"1000+":0}};
 }
 function finish(m){
-  return {...m,fastRate:ratio(m.fast,m.sessions),d7:ratio(m.returned,m.mature)};
+  const t=m.timing;
+  return {...m,timing:{...t,
+    avgFirstResultMs:ratio(t.firstResultMsTotal,t.firstResultSamples),
+    avgElapsedMs:ratio(t.elapsedMsTotal,t.completeSessionSamples),
+    avgGapMs:ratio(t.gapMs,t.gaps)},
+    fastRate:ratio(m.fast,m.sessions),d7:ratio(m.returned,m.mature)};
 }
 function cohort(m,mature,returned){
   m.cohortSize++;
@@ -104,14 +111,28 @@ export function summarize(groups,through,options={}){
       if(!activity.has(m)) activity.set(m,{daily:new Map(),hadSession:false});
       return activity.get(m);
     }
-    function record(m,r,openedInWindow,daily,inWindow){
+    function record(m,r,openedInWindow,daily,inWindow,fullyWithin){
       if(!openedInWindow&&!inWindow) return;
       const local=participantActivity(m);
       if(openedInWindow){
         local.hadSession=true;
         m.sessions++;
+        const t=m.timing;
         if(!inWindow) m.empty++;
-        else if(r.firstResultMs<=10000) m.fast++;
+        else{
+          if(r.firstResultMs<=10000) m.fast++;
+          t.firstResultSamples++;
+          t.firstResultMsTotal=add(t.firstResultMsTotal,r.firstResultMs);
+        }
+        // Exact time of opening is absent in v14. Only include whole-session
+        // counters when even the latest possible opening of that UTC day
+        // plus elapsed time (rounded ms) stays before the cutoff.
+        if(fullyWithin){
+          t.completeSessionSamples++;
+          for(const [field,value] of [["elapsedMsTotal",r.elapsedMs],["ignoredTaps",r.ignored],
+            ["interrupted",r.interrupted],["gaps",r.gaps],["gapMs",r.gapMs]])
+            t[field]=add(t[field],value);
+        }else t.uncertainEndSamples++;
       }
       m.completed=add(m.completed,inWindow);
       for(const [d,count] of daily) local.daily.set(d,add(local.daily.get(d)||0,count));
@@ -132,10 +153,11 @@ export function summarize(groups,through,options={}){
         const days=daily.filter(([d])=>d>=start&&d<=end);
         let inWindow=0;
         for(const [,count] of days) inWindow=add(inWindow,count);
-        record(total,r,openedInWindow,days,inWindow);
+        const fullyWithin=r.elapsedMs<(end-opened)*DAY&&daily.every(([d])=>d<=end);
+        record(total,r,openedInWindow,days,inWindow,fullyWithin);
         if(openedInWindow||inWindow){
           for(const [d,k] of Object.entries(keys))
-            record(getSegment(d,k),r,openedInWindow,days,inWindow);
+            record(getSegment(d,k),r,openedInWindow,days,inWindow,fullyWithin);
         }
       });
     }

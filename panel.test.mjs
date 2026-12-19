@@ -229,3 +229,27 @@ test('CLI accepts --from date without exposing raw paths; window flag requires o
     }
   }finally{rmSync(root,{recursive:true,force:true})}
 });
+
+test('timings use explicit denominators, retain zeros and exclude possibly right-censored session totals',()=>{
+  const group=[[report(a,3,{firstResultMs:600,elapsedMs:2000,ignored:2,interrupted:1,gaps:2,gapMs:500}),
+    report(a,0,{elapsedMs:5000,ignored:1}),report(b,1,{firstResultMs:1200,elapsedMs:3000,ignored:99}),
+    report(a,1,{elapsedMs:8*86400000,days:{[after]:1},firstResultMs:8*86400000})]];
+  const s=summarize(group,b,{from:a});
+  assert.deepEqual(s.timing,{firstResultSamples:2,firstResultMsTotal:1800,completeSessionSamples:2,
+    uncertainEndSamples:2,elapsedMsTotal:7000,ignoredTaps:3,interrupted:1,gaps:2,gapMs:500,
+    avgFirstResultMs:900,avgElapsedMs:3500,avgGapMs:250});
+  assert.deepEqual(s.timing,segment(s,'platform','browser').timing);
+});
+test('full-session metrics exclude prior openings and exact end-day boundary; empty samples stay null',()=>{
+  const s=summarize([[report(a,1,{elapsedMs:86400000}),report('2025-01-02',0,{elapsedMs:0})]],'2025-01-02',{from:'2025-01-02'});
+  assert.deepEqual([s.timing.completeSessionSamples,s.timing.uncertainEndSamples,s.timing.avgElapsedMs,s.timing.avgGapMs],[0,1,null,null]);
+  const boundary=summarize([[report(a,1,{elapsedMs:86400000})]],'2025-01-02');
+  assert.equal(boundary.timing.uncertainEndSamples,1);
+  const z=summarize([[report(a,0,{elapsedMs:0})]],b);
+  assert.deepEqual([z.timing.completeSessionSamples,z.timing.avgElapsedMs,z.timing.avgFirstResultMs,z.timing.avgGapMs],[1,0,null,null]);
+});
+test('timing sums cannot overflow even for impossible-sized synthetic first-result times',()=>{
+  const max=Number.MAX_SAFE_INTEGER;
+  assert.throws(()=>summarize([[report(a,1,{firstResultMs:max,elapsedMs:max})],
+    [report(a,1,{firstResultMs:1,elapsedMs:1})]],b),/safe integer/i);
+});

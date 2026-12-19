@@ -1,0 +1,36 @@
+{
+  "rights": {
+    "gold": {
+      "image": null,
+      "sound": null,
+      "approved": false
+    },
+    "goose": {
+      "image": null,
+      "sound": null,
+      "approved": false
+    },
+    "cat": {
+      "image": null,
+      "sound": null,
+      "approved": false
+    },
+    "waited": {
+      "image": null,
+      "sound": null,
+      "approved": false
+    },
+    "raccoon": {
+      "image": null,
+      "sound": null,
+      "approved": false
+    },
+    "capybara": {
+      "image": null,
+      "sound": null,
+      "approved": false
+    }
+  },
+  "waitedSafetyReviewed": false,
+  "participants": []
+}

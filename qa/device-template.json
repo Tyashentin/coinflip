@@ -1,0 +1,165 @@
+{
+  "build": null,
+  "rollback": null,
+  "devices": [
+    {
+      "platform": "ios",
+      "device": null,
+      "os": null,
+      "telegram": null,
+      "utc": null,
+      "build": null,
+      "paths": {
+        "profile": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "menu": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "startapp": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "start": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "help": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "flip": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        }
+      },
+      "scenarios": {
+        "ru": null,
+        "en": null,
+        "coinTap": null,
+        "buttonTap": null,
+        "mute": null,
+        "haptics": null,
+        "reducedMotion": null,
+        "backgroundRecovery": null,
+        "slowNetwork": null,
+        "missingMp3": null,
+        "shareCancel": null
+      }
+    },
+    {
+      "platform": "android",
+      "device": null,
+      "os": null,
+      "telegram": null,
+      "utc": null,
+      "build": null,
+      "paths": {
+        "profile": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "menu": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "startapp": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "start": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "help": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "flip": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        }
+      },
+      "scenarios": {
+        "ru": null,
+        "en": null,
+        "coinTap": null,
+        "buttonTap": null,
+        "mute": null,
+        "haptics": null,
+        "reducedMotion": null,
+        "backgroundRecovery": null,
+        "slowNetwork": null,
+        "missingMp3": null,
+        "shareCancel": null
+      }
+    },
+    {
+      "platform": "desktop",
+      "device": null,
+      "os": null,
+      "telegram": null,
+      "utc": null,
+      "build": null,
+      "paths": {
+        "profile": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "menu": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "startapp": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "start": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "help": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        },
+        "flip": {
+          "status": null,
+          "firstResultMs": null,
+          "launchMs": null
+        }
+      },
+      "scenarios": {
+        "ru": null,
+        "en": null,
+        "coinTap": null,
+        "buttonTap": null,
+        "mute": null,
+        "haptics": null,
+        "reducedMotion": null,
+        "backgroundRecovery": null,
+        "slowNetwork": null,
+        "missingMp3": null,
+        "shareCancel": null
+      }
+    }
+  ]
+}

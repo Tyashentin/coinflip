@@ -34,29 +34,35 @@ after(async()=>{
   rmSync(tmp,{recursive:true,force:true});
 });
 
-function launch(query,{sdk=false,late=false,language='ru',animation='reduced',audioFails=false,production=false,startParam='',nativeShare=false}={}){
+function launch(query,{sdk=false,late=false,language='ru',animation='reduced',audioFails=false,production=false,startParam='',nativeShare=false,appFailure='',brokenInitData=false,platform='ios'}={}){
   const pageHtml=production?prodHtml:html, pageApp=production?prodApp:app;
   const shares=[];
   const nodes=new Map(),handlers=new Map(),inserted=[],requests=[],warnings=[],timers=[];
-  let now=0,draws=0,adInit=0,adShows=0,storageWrites=0,ready=0,expand=0;
+  let now=0,draws=0,adInit=0,adShows=0,storageWrites=0,ready=0,expand=0,reloads=0;
   const element=()=>({style:{}, children:[], attrs:{}, hidden:false,
     append(v){this.children.push(v)}, setAttribute(k,v){this.attrs[k]=String(v)},
     addEventListener(k,v){handlers.set(k,v)}, querySelectorAll(){return []},
     animate(){return {finished:Promise.resolve()}}});
-  for(const [,id] of pageHtml.matchAll(/\bid="([^"]+)"/g))nodes.set('#'+id,element());
+  for(const [,tag,id] of pageHtml.matchAll(/(<[^>]*\bid="([^"]+)"[^>]*>)/g)){
+    const node=element();
+    node.disabled=/\bdisabled\b/.test(tag);
+    node.hidden=/\bhidden\b/.test(tag);
+    nodes.set('#'+id,node);
+  }
   nodes.get('#export').hidden=true;
   if(production)nodes.set('#share span',element());
   for(const key of ['h1','p','header strong','script[src*="telegram.org/js/"]'])nodes.set(key,element());
   const counters=[element(),element()];
   const document={documentElement:{},head:{append(n){inserted.push(n.src)}},hidden:false,
     createElement:()=>element(),querySelector:key=>nodes.get(key)??null,
-    querySelectorAll:key=>key==='b'?counters:[],addEventListener(k,v){handlers.set(k,v);}};
+    querySelectorAll:key=>key==='b'?counters:key==='#stage,#flip,#sound,#lang,#share'?key.split(',').map(k=>nodes.get(k)).filter(Boolean):[],addEventListener(k,v){handlers.set(k,v);}};
   if(animation==='interrupted')nodes.get('#coin').animate=()=>({finished:Promise.reject(Error('test cancellation'))});
-  const tg={WebApp:{platform:'ios',initData:'mock',initDataUnsafe:{start_param:startParam,user:{language_code:'en'}},
+  const tg={WebApp:{platform,initData:'mock',initDataUnsafe:{start_param:startParam,user:{language_code:'en'}},
     openTelegramLink(url){shares.push(url)},
     ready(){ready++},expand(){expand++},isVersionAtLeast(){return true},
     HapticFeedback:{impactOccurred(){throw Error('haptic unavailable')}}}};
-  const ctx={document,URLSearchParams,location:{protocol:'https:',search:query},
+  if(brokenInitData)Object.defineProperty(tg.WebApp,'initDataUnsafe',{get(){throw Error('unavailable init data')}});
+  const ctx={document,URLSearchParams,location:{protocol:'https:',search:query,reload(){reloads++}},
     navigator:{language,...(nativeShare?{share:async data=>shares.push(data)}:{})},
     open(url,target,features){shares.push({url,target,features})},performance:{timeOrigin:Date.UTC(2026,11,19),now:()=>now},
     Date:class extends Date{static now(){return Date.UTC(2026,11,19)+now}},
@@ -67,15 +73,23 @@ function launch(query,{sdk=false,late=false,language='ru',animation='reduced',au
     localStorage:{getItem(){throw Error('storage unavailable')},setItem(){storageWrites++}},
     tads:{ads:{init(){adInit++;return {showAd(){adShows++}}}}},
     console:{warn(...args){warnings.push(args[0])}},
-    setTimeout(fn,ms){timers.push([fn,ms]);return fn},clearTimeout(){},
+    setTimeout(fn,ms){timers.push([fn,ms]);return fn},clearTimeout(fn){const i=timers.findIndex(t=>t[0]===fn);if(i>=0)timers.splice(i,1);},
     addEventListener(k,fn){handlers.set(k,fn)}};
   if(sdk&&!late)ctx.Telegram=tg;
   ctx.window=ctx;
-  runInNewContext(pageHtml.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);
-  runInNewContext(pageApp,ctx);
-  if(sdk&&late){ctx.Telegram=tg;handlers.get('load')();}
+  for(const [,script] of pageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g))runInNewContext(script,ctx);
+  if(appFailure==='exception'){
+    try{runInNewContext('throw new Error("broken bundle")',ctx)}catch{handlers.get('error')();}
+  }else if(appFailure==='network'){ctx.CoinFlipBoot.failed();}
+  else if(appFailure!=='hung'){runInNewContext(pageApp,ctx);}
+  if(sdk&&late){
+    ctx.Telegram=tg;
+    if(production)ctx.CoinFlipBoot.ready(); // actual SDK script onload
+    handlers.get('load')?.();
+  }
   return {nodes,counters,document,handlers,inserted,requests,warnings,
-    qa:ctx.__coinflipQA,shares,
+    qa:ctx.__coinflipQA,shares,reloads:()=>reloads,
+    runTimers(){for(const [fn,ms] of timers.splice(0)){now+=ms;fn()}},
     metrics:()=>({draws,adInit,adShows,storageWrites,ready,expand}),
     async flip(button='#flip'){
       const pending=nodes.get(button).onclick();
@@ -176,7 +190,7 @@ test('Production package retains the normal UI and cached script, excludes R1/TA
   assert.match(prodHtml,/Content-Security-Policy/);
   for(const asset of ['coin.mp3','eagle.webp','tails.webp'])assert.deepEqual(readFileSync(join(prodDist,asset)),readFileSync(join(root,asset)));
 });
-for(const query of ['', '?r1=1','?qa=0&r1=1','?tgWebAppStartParam=other']){
+for(const query of ['', '?r1=1','?qa=0&r1=1','?tgWebAppStartParam=other','?qa=0&qa=1']){
   test('Production normal launch; R1 impossible: '+(query||'(no query)'),async()=>{
     for(const sdk of [false,true]){
       const p=launch(query,{production:true,sdk});
@@ -219,4 +233,41 @@ test('Production native share preserves the original app link and not the QA que
   const p=launch('?qa=1',{production:true,nativeShare:true});
   await p.nodes.get('#share').onclick();
   assert.equal(p.shares[0].url,'https://t.me/FlipMyCoinBot?startapp');
+});
+
+test('Production bootstrap: Telegram Desktop bridge ready even if app bundle fails to load or parse',()=>{
+  for(const platform of ['tdesktop','macos'])for(const late of [false,true])for(const appFailure of ['exception','network','hung']){
+    const p=launch('',{production:true,sdk:true,late,appFailure,platform});
+    assert.equal(p.metrics().ready,1,'native loading overlay can be dismissed without app.js');
+    p.runTimers();
+    assert.equal(p.nodes.get('#startup-status').hidden,false);
+    assert.match(p.nodes.get('#startup-status').textContent,/Unable to load CoinFlip/);
+    assert.equal(p.nodes.get('#startup-reload').hidden,false);
+    assert.equal(p.nodes.get('#flip').disabled,true);
+    p.nodes.get('#startup-reload').onclick();
+    assert.equal(p.reloads(),1);
+    assert.deepEqual(p.requests,[]);
+  }
+});
+test('Production bootstrap: broken Telegram initData cannot block normal base flip',async()=>{
+  const p=launch('',{production:true,sdk:true,brokenInitData:true});
+  assert.equal(p.metrics().ready,1);
+  assert.ok(p.warnings.includes('Telegram initialization unavailable'));
+  assert.equal(p.nodes.get('#startup-status').hidden,true);
+  assert.equal(p.nodes.get('#startup-reload').hidden,true);
+  assert.equal(p.nodes.get('#flip').disabled,false);
+  await p.flip();
+  assert.equal(p.nodes.get('h1').textContent,'Орёл');
+  assert.equal(p.metrics().draws,1);
+});
+test('Production bootstrap: normally loaded controls enabled with no startup banner',async()=>{
+  for(const sdk of [false,true]){
+    const p=launch('?qa=1',{production:true,sdk});
+    p.runTimers(); // watchdog must be cancelled by successful start
+    assert.equal(p.nodes.get('#startup-status').hidden,true);
+    assert.equal(p.nodes.get('#startup-reload').hidden,true);
+    for(const selector of ['#stage','#flip','#lang','#sound','#share'])assert.equal(p.nodes.get(selector).disabled,false);
+    await p.flip();
+    assert.equal(p.qa.report().firstResultMs,150);
+  }
 });

@@ -404,3 +404,9 @@ node --test panel.test.mjs app.test.mjs bot/worker.test.mjs r0-isolation.test.mj
 закрыть Mini App и открыть кнопкой бота в Telegram Desktop.
 Если экран остаётся чёрным, сравнить обычный сайт с Mini App, проверить
 конфигурацию URL @BotFather и версию клиента, не запрашивать токен.
+
+Дополнительно после сообщения об инциденте: cloud Chrome, обычный URL
+https://tyashentin.github.io/coinflip/ (без qa/r1), текущий опубликованный
+сайт открылся, клик Flip coin -> Heads, счётчики 1/0; Share видна.
+Не Telegram Desktop, новый hotfix пока не опубликован. Запрошено
+разрешение на точечную публикацию.

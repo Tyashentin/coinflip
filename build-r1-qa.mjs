@@ -118,6 +118,20 @@ js=replace(js,/document\.querySelector\('script\[src\*="telegram\.org\/js\/"\]'\
 window.addEventListener("focus",init);
 window.addEventListener("pageshow",init);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)init();});`);
+// One UTC date per completion, including QA day buckets and reward bookkeeping.
+// A backwards device clock must not reset the already-consumed daily allowance.
+js=replace(js,/function logQA\(event\)\{/,'function logQA(event,completedAt){');
+js=replace(js,/recordEvent\(event\);/,'recordEvent(event,completedAt);');
+js=replace(js,/function recordEvent\(event\)\{/,'function recordEvent(event,completedAt=Date.now()){');
+js=replace(js,/const day=new Date\(Date\.now\(\)\)\.toISOString\(\)\.slice\(0,10\);/,'const day=new Date(completedAt).toISOString().slice(0,10);');
+js=replace(js,/  if\(state\.day!==day\)\{state\.day=day;state\.used=0;\}/,'  if(state.day && day<state.day) return;\n  if(state.day!==day){state.day=day;state.used=0;}');
+js=replace(js,/  const today=album\.day===new Date\(\)\.toISOString\(\)\.slice\(0,10\)\?album\.used:0;/,'  const day=new Date().toISOString().slice(0,10);\n  const clockBehind=Boolean(album.day && day<album.day);\n  const today=album.day===day?album.used:0;');
+js=replace(js,/    \(ru\?"Попытки сегодня · ":"Attempts today · "\)\+earned\+"\/15";/,'    clockBehind?(ru?"Попытки приостановлены до ":"Attempts paused until ")+album.day+" UTC":\n    (ru?"Попытки сегодня · ":"Attempts today · ")+earned+"/15";');
+js=replace(js,/    \(today===12\?/,'    (clockBehind?(ru?"Дата устройства раньше сохранённой. Броски без ограничений.":"Device date is earlier than the saved date. Keep flipping for free."):today===12?');
+js=replace(js,/function reward\(\)\{/,'function reward(completedAt){');
+js=replace(js,/progress\(album,new Date\(\)\.toISOString\(\)\.slice\(0,10\),randomReward\);/,'progress(album,new Date(completedAt).toISOString().slice(0,10),randomReward);');
+js=replace(js,/    result=next;\n    counts\[next\]\+\+;/,'    const completedAt=Date.now();\n    result=next;\n    counts[next]++;');
+js=replace(js,/    logQA\("flip_result"\);\n    if\(pilot\) reward\(\);/,'    logQA("flip_result",completedAt);\n    if(pilot) reward(completedAt);');
 const tag=createHash('sha256').update(js).digest('hex').slice(0,12);
 html=replace(html,/<script src="app\.js\?v=\d+"><\/script>/,'<script src="app.js?v=r1-'+tag+'"></script>');
 assert.doesNotMatch(html+js,/tads\.me|window\.tads|prepareAds|showAd|afterResult|FULLSCREEN_REWARDED|FlipMyCoinBot|skins\/[24]\.webp|#share\b/i);

@@ -1,7 +1,7 @@
 // Test the generated private R1 package in a Node VM. No network/browser/real SDK.
 import test,{before,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,readdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {readFileSync,readdirSync,mkdtempSync,rmSync,cpSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -10,27 +10,42 @@ import {runInNewContext} from 'node:vm';
 const root=resolve(import.meta.dirname),tmp=mkdtempSync(join(tmpdir(),'coinflip-r1-')),out=join(tmp,'dist');
 let html,js;
 before(()=>{
-  execFileSync(process.execPath,[join(root,'build-r1-qa.mjs'),root,out],{stdio:'inherit'});
+  // Optional exact prior bundle for a red/green regression check. Default tests build current sources.
+  if(process.env.COINFLIP_R1_TEST_BUNDLE) cpSync(resolve(process.env.COINFLIP_R1_TEST_BUNDLE),out,{recursive:true});
+  else execFileSync(process.execPath,[join(root,'build-r1-qa.mjs'),root,out],{stdio:'inherit'});
   html=readFileSync(join(out,'index.html'),'utf8');js=readFileSync(join(out,'app.js'),'utf8');
 });
 after(()=>rmSync(tmp,{force:true,recursive:true}));
-function launch({query='',storage=new Map(),userId,platform='ios',initData='mock',failWrites=false,failReads=false}={}){
+function launch({query='',storage=new Map(),userId,platform='ios',initData='mock',failWrites=false,failReads=false,rewardValues=[],wall=Date.UTC(2026,11,19)}={}){
   const nodes=new Map(),timers=new Map(),images=[],requests=[],inserted=[], listeners=new Map();
   const listen=(k,fn)=>listeners.set(k,[...(listeners.get(k)||[]),fn]);
   const emit=k=>(listeners.get(k)||[]).forEach(fn=>fn());
-  let draws=0,adCalls=0,now=0;
+  let draws=0,rewardDraws=0,adCalls=0,now=0,wallTime=wall;
+  const rewardObservations=[];
+  let onResultRender=null;
   const el=()=>({style:{setProperty(){}},dataset:{},children:[],hidden:false,disabled:false,
     append(v){this.children.push(v)},setAttribute(){},querySelectorAll(){return []},
     replaceChildren(){this.children=[]},addEventListener(){},firstElementChild:{replaceWith(){}}});
   const document={documentElement:{},hidden:false,head:{append(s){inserted.push(s.src);}},
     querySelector(k){if(!nodes.has(k))nodes.set(k,el());return nodes.get(k);},
-    querySelectorAll(){return []},createElement:el,addEventListener(){}};
+    querySelectorAll(selector){
+      if(selector==='b' && onResultRender && ctx.__coinflipQA && !ctx.__coinflipQA.state().busy && ctx.__coinflipQA.report().completed>onResultRender.before){
+        wallTime=onResultRender.wall;onResultRender=null;
+      }
+      return [];
+    },createElement:el,addEventListener(){}};
   const get=k=>document.querySelector(k);
   get('#sheet').showModal=()=>{get('#sheet').open=true;};get('#sheet').close=()=>{get('#sheet').open=false;};
   const ctx={document,URLSearchParams,location:{search:query,protocol:'https:'},
-    navigator:{language:'ru'},performance:{timeOrigin:Date.UTC(2026,11,19),now:()=>now},
-    Date:class extends Date{constructor(...args){super(...(args.length?args:[Date.UTC(2026,11,19)+now]));}static now(){return Date.UTC(2026,11,19)+now;}},
-    crypto:{getRandomValues(b){b[0]=b.BYTES_PER_ELEMENT===4?0x90000000:draws++%2;return b;}},
+    navigator:{language:'ru'},performance:{timeOrigin:wall,now:()=>now},
+    Date:class extends Date{constructor(...args){super(...(args.length?args:[wallTime]));}static now(){return wallTime;}},
+    crypto:{getRandomValues(b){
+      if(b.BYTES_PER_ELEMENT===4){
+        rewardObservations.push({heading:get('h1').textContent,completed:ctx.__coinflipQA?.report().completed});
+        b[0]=rewardValues[rewardDraws++]??0x90000000;
+      }else b[0]=draws++%2;
+      return b;
+    }},
     matchMedia:()=>({matches:true}),Image:class{set src(url){images.push({url,image:this});}},
     fetch:async url=>{requests.push(url);return {ok:false};},
     localStorage:{getItem(k){if(failReads)throw Error('unavailable');return storage.get(k)??null;},setItem(k,v){if(failWrites)throw Error('offline');storage.set(k,v);}},
@@ -41,13 +56,15 @@ function launch({query='',storage=new Map(),userId,platform='ios',initData='mock
   ctx.window=ctx;
   runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);runInNewContext(js,ctx);
   get('#sound').onclick();
-  const advance=async ms=>{now+=ms;for(const [fn,delay] of [...timers])if(delay<=ms){timers.delete(fn);await fn();}};
+  const advance=async ms=>{now+=ms;wallTime+=ms;for(const [fn,delay] of [...timers])if(delay<=ms){timers.delete(fn);await fn();}};
   return {get,images,requests,inserted,storage,
     setAccount(id,{platform='ios',initData='mock',notify=true,same=false}={}){
       const next=sdk(id,platform,initData);
       if(same)Object.assign(ctx.Telegram.WebApp,next);else ctx.Telegram={WebApp:next};
       if(notify)emit('focus');
-    },qa:ctx.__coinflipQA,adCalls:()=>adCalls,draws:()=>draws,advance,
+    },qa:ctx.__coinflipQA,adCalls:()=>adCalls,draws:()=>draws,rewardDraws:()=>rewardDraws,rewardObservations,advance,
+    setClock(value){wallTime=Date.parse(value);assert.ok(Number.isFinite(wallTime));},
+    clockDuringResultRender(value){onResultRender={before:ctx.__coinflipQA.report().completed,wall:Date.parse(value)};},
     album:()=>JSON.parse(runInNewContext('JSON.stringify(album)',ctx)),
     async flip(){const pending=get('#flip').onclick();await get('#stage').onclick();await advance(150);await pending;},
     selectOwned(){get('#album').onclick();const choice=get('#choices').children.find(x=>x.innerHTML.includes('Выбрать'));assert.ok(choice);choice.onclick();}};
@@ -153,4 +170,112 @@ test('A storage read failure must not overwrite existing saved progress',async()
   const p=launch({storage:a.storage,userId:123,failReads:true});await p.flip();
   assert.equal(p.storage.get('coinflip.r1.qa.v1.123'),stored);
   assert.match(p.get('#rules').textContent,/Прогресс только в этой вкладке/);
+});
+
+// Reward tests run the generated QA bundle, not a separately reimplemented formula.
+const day=(n)=>'2026-12-'+String(n).padStart(2,'0')+'T00:00:00Z';
+async function flips(p,n){for(let i=0;i<n;i++)await p.flip();}
+test('First unlock is attempt four inside flip three; remaining bonus attempts count; localized tracker',async()=>{
+  const p=launch();await flips(p,2);
+  assert.equal(p.album().step,2);assert.equal(p.album().used,2);
+  assert.deepEqual(p.album().unlocked,['gold']);assert.equal(p.rewardDraws(),0);
+  await p.flip();
+  assert.deepEqual(p.album().unlocked,['gold','cat']);assert.equal(p.album().step,2);
+  assert.equal(p.album().selected,'gold');assert.equal(p.get('#coin').dataset.skin,'gold');
+  assert.match(p.get('p').textContent,/Открыто/);
+  assert.equal(p.get('#meter').max,45);assert.equal(p.get('#meter').value,2);
+  assert.match(p.get('#daily').textContent,/6\/15/);assert.match(p.get('#rules').textContent,/3%/);
+  assert.equal(p.draws(),3);assert.equal(p.rewardDraws(),3); // choose then two chance draws
+  assert.ok(p.rewardObservations.every(x=>x.completed===3 && ['Орёл','Решка'].includes(x.heading)));
+  p.get('#lang').onclick();assert.match(p.get('#goal').textContent,/Attempts until guaranteed unlock.*43/);
+  assert.match(p.get('#rules').textContent,/3% chance/);
+});
+test('Second unlock is exactly 45th miss-boundary, including gap days and reload',async()=>{
+  const p=launch();await flips(p,12);
+  assert.equal(p.album().step,11);assert.equal(p.album().used,12);
+  const capped=p.album();
+  await p.flip();assert.deepEqual(p.album(),capped);assert.equal(p.qa.report().completed,13);
+  p.setClock(day(20));await flips(p,12);assert.equal(p.album().step,26);
+  p.setClock(day(21));await flips(p,12);assert.equal(p.album().step,41);
+  p.setClock(day(23));await flips(p,2);assert.equal(p.album().step,43);
+  p.setClock(day(24));await p.flip();assert.equal(p.album().step,44);
+  assert.deepEqual(p.album().unlocked,['gold','cat']);assert.equal(p.get('#meter').value,44);
+  assert.match(p.get('#goal').textContent,/— 1$/);
+  const restored=launch({storage:p.storage,wall:Date.parse(day(24))});
+  assert.equal(restored.album().step,44);assert.equal(restored.album().used,1);
+  await restored.flip();
+  assert.deepEqual(restored.album().unlocked,['gold','cat','goose']);assert.equal(restored.album().step,0);
+  assert.equal(restored.rewardDraws(),0); // guarantee requires no chance draw
+  assert.equal(restored.get('#coin').dataset.skin,'gold');
+  assert.match(restored.get('p').textContent,/Открыто/);
+  assert.equal(restored.get('#goal').textContent,'Коллекция собрана');
+  const full=restored.album();
+  await flips(restored,1000);
+  assert.deepEqual(restored.album(),full);assert.equal(restored.draws(),1001);assert.equal(restored.rewardDraws(),0);
+  assert.deepEqual(Array.from(restored.qa.state().counts),[501,500]);
+  assert.equal(restored.adCalls(),0);assert.deepEqual(restored.inserted,[]);
+});
+test('3% threshold uses independent 32-bit reward draw; both sides of threshold and both first skins',async()=>{
+  const threshold=.03*2**32;
+  const miss=launch({rewardValues:[0,Math.ceil(threshold),Math.ceil(threshold)]});
+  await flips(miss,3);assert.deepEqual(miss.album().unlocked,['gold','goose']);
+  assert.equal(miss.album().step,2);
+  const hit=launch({rewardValues:[0xffffffff,Math.floor(threshold)]});
+  await flips(hit,3);
+  assert.deepEqual(hit.album().unlocked,['gold','cat','goose']);
+  assert.equal(hit.rewardDraws(),2);assert.equal(hit.draws(),3);
+  assert.deepEqual(Array.from(hit.qa.state().counts),Array.from(miss.qa.state().counts));
+  assert.match(hit.get('p').textContent,/Гусь-арбитр/);assert.match(hit.get('p').textContent,/Кот-протест/);
+  assert.equal(hit.album().selected,'gold');
+  assert.equal(new Set(hit.album().unlocked).size,3);
+  const reloaded=launch({storage:hit.storage});assert.deepEqual(reloaded.album(),hit.album());
+});
+test('UTC completion, not launch time, controls the daily cap and QA day bucket',async()=>{
+  const p=launch();await flips(p,12);
+  p.setClock('2026-12-19T23:59:59.950Z');
+  await p.flip();
+  assert.equal(p.album().day,'2026-12-20');assert.equal(p.album().used,1);
+  assert.equal(p.album().step,12);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.qa.report().days)),{'2026-12-19':12,'2026-12-20':1});
+  assert.match(p.get('#daily').textContent,/1\/15/);
+});
+test('Clock rollback cannot renew attempts; restores on the saved date and normal next UTC day',async()=>{
+  const p=launch();await flips(p,12);p.setClock(day(20));await flips(p,12);
+  const now=p.album();const draws=p.rewardDraws();
+  p.setClock(day(19));await flips(p,4);
+  assert.deepEqual(p.album(),now);assert.equal(p.rewardDraws(),draws);
+  assert.match(p.get('#daily').textContent,/приостановлены до 2026-12-20 UTC/);
+  assert.match(p.get('#rules').textContent,/Дата устройства раньше сохранённой/);
+  p.get('#lang').onclick();assert.match(p.get('#daily').textContent,/Attempts paused until/);
+  p.setClock(day(20));await p.flip();assert.deepEqual(p.album(),now);
+  p.setClock(day(21));await p.flip();
+  assert.equal(p.album().used,1);assert.equal(p.album().step,now.step+1);
+  assert.equal(p.qa.report().completed,30);
+});
+test('Preview and duplicate taps never earn reward attempts; notification follows one result',async()=>{
+  const p=launch();
+  p.get('#album').onclick();
+  const tryOn=p.get('#choices').children.find(x=>x.innerHTML.includes('Примерить'));
+  assert.ok(tryOn);tryOn.onclick();
+  assert.deepEqual(p.album().unlocked,['gold']);assert.equal(p.album().used,0);
+  assert.equal(p.rewardDraws(),0);assert.equal(p.draws(),0);
+  await flips(p,3);
+  assert.equal(p.album().used,3);assert.equal(p.qa.report().completed,3);
+  assert.equal(p.qa.report().ignored,3);
+  assert.equal(p.qa.events().filter(e=>e.event==='flip_result').length,3);
+  assert.ok(p.rewardObservations.every(e=>e.completed===3));
+  assert.equal(p.get('#coin').dataset.skin,'gold');
+});
+
+test('A render crossing midnight cannot move the completed toss to tomorrow',async()=>{
+  const p=launch();
+  await flips(p,11);
+  p.setClock('2026-12-19T23:59:59.800Z');
+  p.clockDuringResultRender('2026-12-20T00:00:00.020Z');
+  await p.flip();
+  assert.equal(p.album().day,'2026-12-19');assert.equal(p.album().used,12);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.qa.report().days)),{'2026-12-19':12});
+  await p.flip();
+  assert.equal(p.album().day,'2026-12-20');assert.equal(p.album().used,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.qa.report().days)),{'2026-12-19':12,'2026-12-20':1});
 });

@@ -39,13 +39,13 @@ test("local comparison contains no external SDK/network and partial demo cannot 
   assert.doesNotMatch(html+js,/https?:\/\/|tads|telegram/i);
   const p=launch();
   assert.equal(p.nodes.get("start").disabled,true);
-  p.click("previewOnly");complete(p,3);
+  p.click("previewOnly");complete(p,6);
   p.nodes.get("choice").value="goose";p.nodes.get("choice").onchange();p.click("export");
   assert.equal(p.exports.length,0);
 });
-test("with three imported sets, complete six five-flip cards and export schema accepted by scorer",async()=>{
+test("with three imported sounds, complete six five-flip cards and export schema accepted by scorer",async()=>{
   const p=launch();p.nodes.get("code").value="p01";p.nodes.get("code").oninput();
-  assert.equal(p.uploaded.length,9);
+  assert.equal(p.uploaded.length,3);
   assert.equal(p.nodes.get("start").disabled,true);
   for(const input of p.uploaded){input.files=[{type:input.accept.replace("*",input.accept.startsWith("image")?"png":"mpeg")}];input.onchange();}
   assert.equal(p.nodes.get("start").disabled,false);
@@ -57,4 +57,20 @@ test("with three imported sets, complete six five-flip cards and export schema a
   assert.ok(Object.values(json.results).every(r=>r.flips===5&&r.preview));
   const t=designTemplate();t.participants=[json];
   assert.equal(reviewDesign(t).participants,1);assert.equal(reviewDesign(t).recommended,null);
+});
+
+test("six image pairs are present in local supplied sheets; the three new candidates need audio",()=>{
+  const p=launch();
+  for(const file of ['1.webp','2.webp','4.webp'])
+    assert.ok(readFileSync(new URL('../skins/'+file,import.meta.url)).length>100000);
+  for(const [coin,sheet,y] of [['waited',2,252],['capybara',2,1241],['raccoon',4,252]]){
+    const pair=runInNewContext('(()=>{const a={style:{}},b={style:{}};face(a,"'+coin+'",0,48);face(b,"'+coin+'",1,48);return [a.style,b.style]})()',p.ctx);
+    assert.equal(pair[0].backgroundImage,'url("../skins/'+sheet+'.webp")');
+    assert.equal(pair[1].backgroundImage,pair[0].backgroundImage);
+    assert.equal(pair[0].backgroundPosition,(-(269-235)*(48/470))+'px '+(-(y-235)*(48/470))+'px');
+    const scale=48/470;
+    assert.equal(pair[1].backgroundPosition,(-(751-235)*scale)+'px '+(-(y-235)*scale)+'px');
+  }
+  assert.equal(p.uploaded.length,3);
+  assert.ok(p.uploaded.every(i=>i.accept==='audio/*'));
 });

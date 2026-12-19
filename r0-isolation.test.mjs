@@ -12,9 +12,13 @@ const root=resolve(import.meta.dirname);
 const tmp=mkdtempSync(join(tmpdir(),'coinflip-r0-'));
 const dist=join(tmp,'dist');
 const files=['app.js','coin.mp3','eagle.webp','index.html','tails.webp'];
-let server,base,html,app;
+let server,base,html,app,prodHtml,prodApp;
+const prodDist=join(tmp,'prod');
 before(async()=>{
   execFileSync(process.execPath,[join(root,'build-r0-qa.mjs'),root,dist],{stdio:'inherit'});
+  execFileSync(process.execPath,[join(root,'build-r0-prod.mjs'),root,prodDist],{stdio:'inherit'});
+  prodHtml=readFileSync(join(prodDist,'index.html'),'utf8');
+  prodApp=readFileSync(join(prodDist,'app.js'),'utf8');
   server=createServer((req,res)=>{
     const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
     if(!files.includes(name)){res.writeHead(404).end();return;}
@@ -30,26 +34,31 @@ after(async()=>{
   rmSync(tmp,{recursive:true,force:true});
 });
 
-function launch(query,{sdk=false,late=false,language='ru',animation='reduced',audioFails=false}={}){
+function launch(query,{sdk=false,late=false,language='ru',animation='reduced',audioFails=false,production=false,startParam='',nativeShare=false}={}){
+  const pageHtml=production?prodHtml:html, pageApp=production?prodApp:app;
+  const shares=[];
   const nodes=new Map(),handlers=new Map(),inserted=[],requests=[],warnings=[],timers=[];
   let now=0,draws=0,adInit=0,adShows=0,storageWrites=0,ready=0,expand=0;
   const element=()=>({style:{}, children:[], attrs:{}, hidden:false,
     append(v){this.children.push(v)}, setAttribute(k,v){this.attrs[k]=String(v)},
     addEventListener(k,v){handlers.set(k,v)}, querySelectorAll(){return []},
     animate(){return {finished:Promise.resolve()}}});
-  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set('#'+id,element());
+  for(const [,id] of pageHtml.matchAll(/\bid="([^"]+)"/g))nodes.set('#'+id,element());
   nodes.get('#export').hidden=true;
+  if(production)nodes.set('#share span',element());
   for(const key of ['h1','p','header strong','script[src*="telegram.org/js/"]'])nodes.set(key,element());
   const counters=[element(),element()];
   const document={documentElement:{},head:{append(n){inserted.push(n.src)}},hidden:false,
     createElement:()=>element(),querySelector:key=>nodes.get(key)??null,
     querySelectorAll:key=>key==='b'?counters:[],addEventListener(k,v){handlers.set(k,v);}};
   if(animation==='interrupted')nodes.get('#coin').animate=()=>({finished:Promise.reject(Error('test cancellation'))});
-  const tg={WebApp:{platform:'ios',initData:'mock',initDataUnsafe:{user:{language_code:'en'}},
+  const tg={WebApp:{platform:'ios',initData:'mock',initDataUnsafe:{start_param:startParam,user:{language_code:'en'}},
+    openTelegramLink(url){shares.push(url)},
     ready(){ready++},expand(){expand++},isVersionAtLeast(){return true},
     HapticFeedback:{impactOccurred(){throw Error('haptic unavailable')}}}};
   const ctx={document,URLSearchParams,location:{protocol:'https:',search:query},
-    navigator:{language},performance:{timeOrigin:Date.UTC(2026,11,19),now:()=>now},
+    navigator:{language,...(nativeShare?{share:async data=>shares.push(data)}:{})},
+    open(url,target,features){shares.push({url,target,features})},performance:{timeOrigin:Date.UTC(2026,11,19),now:()=>now},
     Date:class extends Date{static now(){return Date.UTC(2026,11,19)+now}},
     crypto:{getRandomValues(a){a[0]=draws++%2;return a}},
     matchMedia:()=>({matches:animation==='reduced'}),
@@ -62,11 +71,11 @@ function launch(query,{sdk=false,late=false,language='ru',animation='reduced',au
     addEventListener(k,fn){handlers.set(k,fn)}};
   if(sdk&&!late)ctx.Telegram=tg;
   ctx.window=ctx;
-  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);
-  runInNewContext(app,ctx);
+  runInNewContext(pageHtml.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);
+  runInNewContext(pageApp,ctx);
   if(sdk&&late){ctx.Telegram=tg;handlers.get('load')();}
   return {nodes,counters,document,handlers,inserted,requests,warnings,
-    qa:ctx.__coinflipQA,
+    qa:ctx.__coinflipQA,shares,
     metrics:()=>({draws,adInit,adShows,storageWrites,ready,expand}),
     async flip(button='#flip'){
       const pending=nodes.get(button).onclick();
@@ -155,4 +164,59 @@ test('1000 completed results from generated artifact with rapid second taps',asy
   assert.deepEqual(Array.from(p.qa.state().counts),[500,500]);
   assert.equal(p.metrics().draws,1000);
   assert.equal(p.metrics().adInit+p.metrics().adShows+p.metrics().storageWrites,0);
+});
+
+
+test('Production package retains the normal UI and cached script, excludes R1/TADS',()=>{
+  assert.deepEqual(readdirSync(prodDist).sort(),files);
+  assert.doesNotMatch(prodHtml+prodApp,/tads|prepareAds|showAd|afterResult|skins\/|\bpilot\b|\balbum\b|id="sheet"/i);
+  assert.match(prodHtml,/<title>CoinFlip<\/title>/);
+  assert.match(prodHtml,/id="share"/);
+  assert.match(prodHtml,/app\.js\?v=r0-[0-9a-f]{12}/);
+  assert.match(prodHtml,/Content-Security-Policy/);
+  for(const asset of ['coin.mp3','eagle.webp','tails.webp'])assert.deepEqual(readFileSync(join(prodDist,asset)),readFileSync(join(root,asset)));
+});
+for(const query of ['', '?r1=1','?qa=0&r1=1','?tgWebAppStartParam=other']){
+  test('Production normal launch; R1 impossible: '+(query||'(no query)'),async()=>{
+    for(const sdk of [false,true]){
+      const p=launch(query,{production:true,sdk});
+      assert.equal(p.qa,undefined);
+      assert.equal(p.nodes.get('#export').hidden,true);
+      assert.equal(p.nodes.has('#album'),false);
+      assert.equal(p.nodes.get('#share span').textContent,sdk?'Share':'Поделиться');
+      await p.flip();
+      assert.equal(p.nodes.get('h1').textContent,sdk?'Heads':'Орёл');
+      assert.deepEqual(p.requests,['coin.mp3']);
+      assert.deepEqual(p.inserted,[]);
+      await p.nodes.get('#share').onclick();
+      const url='https://t.me/share/url?url='+encodeURIComponent('https://t.me/FlipMyCoinBot?startapp')+'&text=CoinFlip';
+      assert.deepEqual(p.shares,sdk?[url]:[{url,target:'_blank',features:'noopener'}]);
+      assert.equal(p.metrics().adInit+p.metrics().adShows+p.metrics().storageWrites,0);
+    }
+  });
+}
+for(const [query,options] of [
+  ['?qa=1&r1=1',{}],
+  ['?tgWebAppStartParam=qa',{sdk:true}],
+  ['',{sdk:true,startParam:'qa'}],
+  ['',{sdk:true,startParam:'qa',late:true}]
+]){
+  test('Production opt-in QA: '+(query||JSON.stringify(options)),async()=>{
+    const p=launch(query,{production:true,...options});
+    assert.equal(p.nodes.get('#export').hidden,false);
+    assert.equal(p.qa.state().ads,'qa-disabled');
+    assert.equal(p.qa.report().completed,0);
+    await p.flip();
+    assert.equal(p.qa.report().completed,1);
+    assert.equal(p.qa.report().firstResultMs,150);
+    assert.equal(p.qa.report().version,14);
+    assert.deepEqual(p.requests,['coin.mp3']);
+    assert.deepEqual(p.inserted,[]);
+    assert.equal(p.metrics().adInit+p.metrics().adShows+p.metrics().storageWrites,0);
+  });
+}
+test('Production native share preserves the original app link and not the QA query',async()=>{
+  const p=launch('?qa=1',{production:true,nativeShare:true});
+  await p.nodes.get('#share').onclick();
+  assert.equal(p.shares[0].url,'https://t.me/FlipMyCoinBot?startapp');
 });

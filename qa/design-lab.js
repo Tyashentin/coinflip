@@ -3,6 +3,8 @@ const $=id=>document.getElementById(id);
 const names={gold:["Золото","Gold"],goose:["Гусь","Goose"],cat:["Кот","Cat"],
   waited:["Дождался","Waited"],raccoon:["Енот","Raccoon"],capybara:["Капибара","Capybara"]};
 const ids=Object.keys(names);
+// User-supplied source sheets at e71721ea6dccc2a6a937814c25b17b07b374f222.
+const crops={goose:[1,252],cat:[1,1241],waited:[2,252],capybara:[2,1241],raccoon:[4,252]};
 const imported=Object.create(null);
 const urls=[];
 const $text=(id,t)=>{$(id).textContent=t};
@@ -14,7 +16,7 @@ const shuffle=a=>{
   for(let i=b.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[b[i],b[j]]=[b[j],b[i]]}
   return b;
 };
-function ready(k){return ["gold","goose","cat"].includes(k)||["yes","no","sound"].every(f=>imported[k]?.[f]);}
+function ready(k){return ["gold","goose","cat"].includes(k)||Boolean(imported[k]?.sound);}
 function refresh(){
   const count=ids.filter(ready).length;
   $("start").disabled=count!==6||!/^p\d{2,3}$/.test($("code").value);
@@ -23,7 +25,7 @@ function refresh(){
 for(const k of ids.slice(3)){
   const box=document.createElement("fieldset"),legend=document.createElement("legend");
   legend.textContent=names[k].join(" / ");box.append(legend);imported[k]={};
-  for(const [field,title,type] of [["yes","Да / Yes","image"],["no","Нет / No","image"],["sound","Звук / Sound","audio"]]){
+  for(const [field,title,type] of [["sound","Звук / Sound","audio"]]){
     const label=document.createElement("label"),input=document.createElement("input");label.textContent=title;
     input.type="file";input.accept=type+"/*";label.append(input);box.append(label);
     input.onchange=()=>{
@@ -42,19 +44,19 @@ function face(node,k,side,size){
   node.className="face"+(size===160?" large":"")+(k==="gold"?" gold":"");
   node.style.backgroundSize="";node.style.backgroundPosition="";
   if(k==="gold")node.style.backgroundImage='url("../'+(side?"tails":"eagle")+'.webp")';
-  else if(k==="goose"||k==="cat"){
+  else if(crops[k]){
     // Same crop coordinates as the supplied application's medallion().
-    const scale=size/470,x=(side?751:269)-235,y=(k==="goose"?252:1241)-235;
-    node.style.backgroundImage='url("../skins/1.webp")';
+    const [sheet,centerY]=crops[k],scale=size/470,x=(side?751:269)-235,y=centerY-235;
+    node.style.backgroundImage='url("../skins/'+sheet+'.webp")';
     node.style.backgroundSize=(1024*scale)+"px "+(1536*scale)+"px";
     node.style.backgroundPosition=(-x*scale)+"px "+(-y*scale)+"px";
-  }else node.style.backgroundImage="url("+imported[k][side?"no":"yes"]+")";
+  }
 }
 function options(select,items){select.replaceChildren(...items.map(([v,t])=>{let o=document.createElement("option");o.value=v;o.textContent=t;return o;}));}
 function begin(previewMode){
   demo=previewMode;lang=$("language").value;code=$("code").value;
   if(!demo&&$("start").disabled)return;
-  order=shuffle(ids.filter(ready));index=0;results={};
+  order=shuffle(demo?ids:ids.filter(ready));index=0;results={};
   nextRead();
 }
 function nextRead(){
@@ -87,6 +89,7 @@ function play(k){
   stopSound();
   try{
     if(k==="gold"||imported[k]?.sound){audio=new Audio(k==="gold"?"../coin.mp3":imported[k].sound);audio.volume=.65;audio.play().catch(()=>{});return;}
+    if(k!=="goose"&&k!=="cat")return; // Missing sound: silent preview only.
     // Existing short cat/goose prototype calls, not an external recording.
     ctx=new (window.AudioContext||window.webkitAudioContext)();
     const goose=k==="goose",duration=goose ? .13 : .32,at=ctx.currentTime+.01;
@@ -121,7 +124,7 @@ function finish(){
   show("finish");$text("finishTitle",tr("Выбор на завтра","Tomorrow's choice"));$text("choiceLabel",tr("Какую монету выберете?","Which coin would you choose?"));
   options($("choice"),[["",tr("Выбрать","Select")],...order.map(k=>[k,label(k)]),["none",tr("Никакую","None")]]);
   $text("export",tr("Скачать результат","Download result"));$text("restart",tr("Новый участник","New participant"));
-  $text("finishMessage",demo?tr("Это неполный предпросмотр, выгрузка заблокирована.","Incomplete preview, export disabled."):tr("Результат сохраняется только локально.","Result stays local."));
+  $text("finishMessage",demo?tr("Это предпросмотр, недостающие звуки не воспроизводятся. Выгрузка заблокирована.","Preview only; missing sounds are silent. Export disabled."):tr("Результат сохраняется только локально.","Result stays local."));
   $("export").disabled=true;
 }
 $("choice").onchange=()=>{$("export").disabled=demo||!$("choice").value;};

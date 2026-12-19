@@ -43,6 +43,81 @@ js=replace(js,/  const sheetImage=new Image\(\);[\s\S]*?  sheetImage\.src="skins
 js=replace(js,/\$\("#album"\)\.onclick=\(\)=>\{if\(!busy\)\{paint\(\);/,'$("#album").onclick=()=>{if(!busy){ensureSheet();paint();');
 // Prevent a stale visual selection if art failed while a toss is in flight.
 js=replace(js,/    if\(pilot\) reward\(\);/,'    if(pilot) reward();\n    if(sheetFailed)paint();');
+// Account identity is observed independently from Telegram ready()/expand().
+// Guest stays in the existing local namespace; an ambiguous Telegram launch is
+// session-only. Never copy guest/pending or another account's state to a new key.
+js=replace(js,/function loadAlbum\(\)\{[\s\S]*?(?=function paint\(\))/, `const unsavedAlbums=new Map();
+let readBlocked=false;
+function currentAlbumKey(){
+  const sdk=window.Telegram?.WebApp;
+  const id=sdk?.initDataUnsafe?.user?.id;
+  if(typeof sdk?.initData==="string" && sdk.initData.length &&
+      Number.isSafeInteger(id) && id>0) return "coinflip.r1.qa.v1."+id;
+  if(sdk && (sdk.initData || (sdk.platform && sdk.platform!=="unknown"))) return null;
+  return "coinflip.r1.qa.v1.local";
+}
+function loadAlbum(key){
+  albumKey=key;
+  volatile=key===null;
+  readBlocked=false;
+  album={selected:"gold",unlocked:["gold"],day:"",used:0,step:0};
+  const unsaved=unsavedAlbums.get(key);
+  if(unsaved){
+    album=unsaved.album;
+    readBlocked=unsaved.readBlocked;
+    volatile=true;
+  }else if(key!==null)try{
+    const a=JSON.parse(localStorage.getItem(key));
+    if(a && Array.isArray(a.unlocked) && a.unlocked[0]==="gold" && a.unlocked.includes(a.selected)
+      && a.unlocked.every(id=>skins.some(s=>s[0]===id)) && new Set(a.unlocked).size===a.unlocked.length
+      && Number.isInteger(a.used)&&a.used>=0&&a.used<=12&&Number.isInteger(a.step)&&a.step>=0&&a.step<45) album=a;
+  }catch{volatile=true;readBlocked=true;}
+  paint();
+}
+function saveAlbum(){
+  if(albumKey===null) return;
+  try{
+    if(readBlocked) throw Error("Storage read unavailable");
+    localStorage.setItem(albumKey,JSON.stringify(album));
+    unsavedAlbums.delete(albumKey);
+    volatile=false;
+  }catch{
+    volatile=true;
+    unsavedAlbums.set(albumKey,{album,readBlocked});
+  }
+}
+function syncAlbumIdentity(){
+  if(busy) return false; // A completed toss belongs to its start context.
+  const key=currentAlbumKey();
+  if(album && key===albumKey) return false;
+  if($("#sheet").open) $("#sheet").close();
+  loadAlbum(key);
+  return true;
+}
+`);
+js=replace(js,/function init\(\)\{[\s\S]*?(?=if\(pilot\)\{\n  loadAlbum)/,`function init(){
+  const sdk=window.Telegram?.WebApp;
+  const changed=syncAlbumIdentity();
+  if(sdk && (sdk.platform!=="unknown" || sdk.initData) && tg!==sdk){
+    tg=sdk;
+    if(!manual && typeof sdk.initDataUnsafe?.user?.language_code==="string")
+      language=sdk.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
+    try { tg.ready(); } catch {}
+    try { tg.expand(); } catch {}
+    render();
+  }else if(changed) render();
+}
+`);
+js=replace(js,/  loadAlbum\(\);/,'  syncAlbumIdentity();');
+js=replace(js,/function flip\(\)\{\n  if\(busy\)\{ logQA\("tap_ignored"\); return; \}/,'function flip(){\n  if(busy){ logQA("tap_ignored"); return; }\n  init();');
+js=replace(js,/    if\(pilot\) reward\(\);\n    if\(sheetFailed\)paint\(\);/,'    if(pilot) reward();\n    if(sheetFailed)paint();\n    init();');
+js=replace(js,/if\(!busy\)\{ensureSheet\(\);paint\(\);/,'if(!busy){init();ensureSheet();paint();');
+js=replace(js,/    button\.onclick=\(\)=>\{\n      if\(busy \|\| \(sheetFailed && id!=="gold"\)\)return;/,'    const owner=albumKey;\n    button.onclick=()=>{\n      if(busy || (sheetFailed && id!=="gold"))return;\n      init();\n      if(owner!==albumKey)return;');
+js=replace(js,/\(volatile\?\(ru\?" Прогресс только в этой вкладке\.":" Session only\."\):""\)/,'(albumKey===null?(ru?" Аккаунт не определён; открытия этой сессии не переносятся.":" Account unknown; session unlocks will not transfer."):volatile?(ru?" Прогресс только в этой вкладке.":" Session only."):"")');
+js=replace(js,/document\.querySelector\('script\[src\*="telegram\.org\/js\/"\]'\)\?\.addEventListener\("load",init\);/,`document.querySelector('script[src*="telegram.org/js/"]')?.addEventListener("load",init);
+window.addEventListener("focus",init);
+window.addEventListener("pageshow",init);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)init();});`);
 const tag=createHash('sha256').update(js).digest('hex').slice(0,12);
 html=replace(html,/<script src="app\.js\?v=\d+"><\/script>/,'<script src="app.js?v=r1-'+tag+'"></script>');
 assert.doesNotMatch(html+js,/tads\.me|window\.tads|prepareAds|showAd|afterResult|FULLSCREEN_REWARDED|FlipMyCoinBot|skins\/[24]\.webp|#share\b/i);

@@ -1,0 +1,158 @@
+// Runs the generated package, not a second implementation of the flip.
+import test,{before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {resolve,join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {createServer} from 'node:http';
+import {runInNewContext} from 'node:vm';
+
+const root=resolve(import.meta.dirname);
+const tmp=mkdtempSync(join(tmpdir(),'coinflip-r0-'));
+const dist=join(tmp,'dist');
+const files=['app.js','coin.mp3','eagle.webp','index.html','tails.webp'];
+let server,base,html,app;
+before(async()=>{
+  execFileSync(process.execPath,[join(root,'build-r0-qa.mjs'),root,dist],{stdio:'inherit'});
+  server=createServer((req,res)=>{
+    const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
+    if(!files.includes(name)){res.writeHead(404).end();return;}
+    res.end(readFileSync(join(dist,name)));
+  });
+  await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
+  base='http://127.0.0.1:'+server.address().port+'/';
+  html=await (await fetch(base)).text();
+  app=await (await fetch(base+'app.js')).text();
+});
+after(async()=>{
+  if(server) await new Promise(ok=>server.close(ok));
+  rmSync(tmp,{recursive:true,force:true});
+});
+
+function launch(query,{sdk=false,late=false,language='ru',animation='reduced',audioFails=false}={}){
+  const nodes=new Map(),handlers=new Map(),inserted=[],requests=[],warnings=[],timers=[];
+  let now=0,draws=0,adInit=0,adShows=0,storageWrites=0,ready=0,expand=0;
+  const element=()=>({style:{}, children:[], attrs:{}, hidden:false,
+    append(v){this.children.push(v)}, setAttribute(k,v){this.attrs[k]=String(v)},
+    addEventListener(k,v){handlers.set(k,v)}, querySelectorAll(){return []},
+    animate(){return {finished:Promise.resolve()}}});
+  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set('#'+id,element());
+  nodes.get('#export').hidden=true;
+  for(const key of ['h1','p','header strong','script[src*="telegram.org/js/"]'])nodes.set(key,element());
+  const counters=[element(),element()];
+  const document={documentElement:{},head:{append(n){inserted.push(n.src)}},hidden:false,
+    createElement:()=>element(),querySelector:key=>nodes.get(key)??null,
+    querySelectorAll:key=>key==='b'?counters:[],addEventListener(k,v){handlers.set(k,v);}};
+  if(animation==='interrupted')nodes.get('#coin').animate=()=>({finished:Promise.reject(Error('test cancellation'))});
+  const tg={WebApp:{platform:'ios',initData:'mock',initDataUnsafe:{user:{language_code:'en'}},
+    ready(){ready++},expand(){expand++},isVersionAtLeast(){return true},
+    HapticFeedback:{impactOccurred(){throw Error('haptic unavailable')}}}};
+  const ctx={document,URLSearchParams,location:{protocol:'https:',search:query},
+    navigator:{language},performance:{timeOrigin:Date.UTC(2026,11,19),now:()=>now},
+    Date:class extends Date{static now(){return Date.UTC(2026,11,19)+now}},
+    crypto:{getRandomValues(a){a[0]=draws++%2;return a}},
+    matchMedia:()=>({matches:animation==='reduced'}),
+    fetch:async path=>{requests.push(path);if(audioFails)throw Error('MP3 offline');return {ok:false}},
+    AudioContext:class{constructor(){throw Error('audio unavailable')}},
+    localStorage:{getItem(){throw Error('storage unavailable')},setItem(){storageWrites++}},
+    tads:{ads:{init(){adInit++;return {showAd(){adShows++}}}}},
+    console:{warn(...args){warnings.push(args[0])}},
+    setTimeout(fn,ms){timers.push([fn,ms]);return fn},clearTimeout(){},
+    addEventListener(k,fn){handlers.set(k,fn)}};
+  if(sdk&&!late)ctx.Telegram=tg;
+  ctx.window=ctx;
+  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);
+  runInNewContext(app,ctx);
+  if(sdk&&late){ctx.Telegram=tg;handlers.get('load')();}
+  return {nodes,counters,document,handlers,inserted,requests,warnings,
+    qa:ctx.__coinflipQA,
+    metrics:()=>({draws,adInit,adShows,storageWrites,ready,expand}),
+    async flip(button='#flip'){
+      const pending=nodes.get(button).onclick();
+      await nodes.get('#stage').onclick(); // simultaneous second tap
+      for(const [fn,ms] of timers.splice(0)){now+=ms;fn()}
+      await pending;
+    }};
+}
+
+test('HTTP: all five files served byte-for-byte, no R1 or ad code or UI',async()=>{
+  assert.deepEqual(readdirSync(dist).sort(),files);
+  for(const file of files){
+    const r=await fetch(base+file);
+    assert.equal(r.status,200);
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()),readFileSync(join(dist,file)));
+  }
+  for(const file of ['skins/1.webp','widget.js','missing.js'])assert.equal((await fetch(base+file)).status,404);
+  assert.doesNotMatch(html+app,/tads|prepareAds|showAd|afterResult|skins\/|\bpilot\b|\balbum\b|id="sheet"|id="share"|FlipMyCoinBot/i);
+  assert.match(html,/Content-Security-Policy/);
+  assert.deepEqual([...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]),['https://telegram.org/js/telegram-web-app.js?59','app.js']);
+});
+
+for(const query of ['', '?qa=1','?qa=0&r1=1','?r1=1','?qa=0&qa=1&r1=1']){
+  test('Generated app first flip, hostile query and RU/EN: '+(query||'(no query)'),async()=>{
+    for(const sdk of [false,true]){
+      const p=launch(query,{sdk});
+      assert.equal(p.qa.state().qaMode,true);
+      assert.equal(p.qa.state().ads,'qa-disabled');
+      assert.equal(p.nodes.get('#export').hidden,false);
+      assert.equal(p.nodes.has('#album'),false);
+      assert.equal(p.nodes.has('#sheet'),false);
+      assert.equal(p.qa.report().completed,0);
+      const expected=sdk?'Heads':'Орёл';
+      assert.equal(p.nodes.get('#flip').textContent,sdk?'Flip coin':'Подбросить');
+      await p.flip();
+      assert.equal(p.nodes.get('h1').textContent,expected);
+      assert.equal(p.qa.report().firstResultMs,150);
+      assert.equal(p.qa.report().ignored,1);
+      assert.equal(p.qa.report().completed,1);
+      p.nodes.get('#lang').onclick();
+      await p.flip('#stage');
+      assert.equal(p.nodes.get('h1').textContent,sdk?'Решка':'Tails');
+      assert.equal(p.qa.report().completed,2);
+      assert.equal(p.qa.state().busy,false);
+      assert.deepEqual(p.inserted,[]);
+      assert.deepEqual(p.requests,['coin.mp3']);
+      assert.deepEqual(p.metrics(),{draws:2,adInit:0,adShows:0,storageWrites:0,ready:sdk?1:0,expand:sdk?1:0});
+    }
+  });
+}
+
+test('Late Telegram SDK, failed MP3/haptics/audio and interrupted animation recover',async()=>{
+  const p=launch('?qa=0&r1=1',{sdk:true,late:true,animation:'interrupted',audioFails:true});
+  assert.equal(p.qa.report().source,'telegram');
+  assert.equal(p.qa.state().language,'en');
+  for(let i=0;i<2;i++)await p.flip();
+  assert.equal(p.qa.report().completed,2);
+  assert.equal(p.qa.report().interrupted,2);
+  assert.equal(p.qa.state().busy,false);
+  assert.ok(p.warnings.includes('Coin audio unavailable'));
+  assert.ok(p.warnings.includes('Animation interrupted'));
+  assert.equal(p.metrics().adInit+p.metrics().adShows+p.metrics().storageWrites,0);
+});
+
+test('Normal animation path and visibility diagnostic, no ad scheduling',async()=>{
+  const p=launch('',{animation:'normal'});
+  await p.flip();
+  p.document.hidden=true;
+  p.handlers.get('visibilitychange')();
+  p.document.hidden=false;
+  p.handlers.get('visibilitychange')();
+  await p.flip();
+  assert.equal(p.qa.report().completed,2);
+  assert.equal(p.qa.report().interrupted,0);
+  assert.ok(p.qa.events().some(e=>e.event==='hidden'));
+  assert.ok(p.qa.events().some(e=>e.event==='visible'));
+  assert.equal(p.metrics().adInit+p.metrics().adShows,0);
+});
+
+test('1000 completed results from generated artifact with rapid second taps',async()=>{
+  const p=launch('?qa=0&r1=1',{sdk:true});
+  p.nodes.get('#sound').onclick();
+  for(let i=0;i<1000;i++)await p.flip();
+  assert.equal(p.qa.report().completed,1000);
+  assert.equal(p.qa.report().ignored,1000);
+  assert.deepEqual(Array.from(p.qa.state().counts),[500,500]);
+  assert.equal(p.metrics().draws,1000);
+  assert.equal(p.metrics().adInit+p.metrics().adShows+p.metrics().storageWrites,0);
+});

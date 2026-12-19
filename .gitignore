@@ -4,3 +4,6 @@
 .env.*
 .wrangler/
 node_modules/
+
+# Local R0 QA artifact (do not deploy)
+dist-r0-qa/

@@ -1,12 +1,14 @@
 <!doctype html>
 <html lang="ru">
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CoinFlip</title>
-<script async src="https://w.tads.me/widget.js" data-app="app_iivKCv177Y3xCh8s"></script>
+<script>const query = new URLSearchParams(location.search); let qaMode = query.get("qa") === "1" || query.get("tgWebAppStartParam") === "qa";</script>
 <link rel="preload" as="image" href="eagle.webp">
 <link rel="preload" as="image" href="tails.webp">
 <style>
+[hidden]{display:none}
 *{box-sizing:border-box}
 body{margin:0;background:#090b15;color:#f9f8ff;font:16px system-ui,sans-serif}
 main{max-width:520px;margin:auto;min-height:100vh;min-height:100dvh;padding:max(18px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px)) 22px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;text-align:center}
@@ -36,8 +38,9 @@ i{position:absolute;inset:0;border-radius:50%;background:linear-gradient(100deg,
 #flip{width:min(100%,335px);height:58px;margin:6px auto 0;background:linear-gradient(115deg,#ffe8ae,#ffc365);color:#30200d;font-size:18px;box-shadow:0 8px 32px #ffc05b1a}
 .row{margin-top:24px;gap:20px;font-size:14px;color:#b9bdd3}
 b{color:white;margin-left:6px}
-#share{margin:0 auto;background:none}
 @media(max-height:650px){section{padding:8px 0}.row{margin-top:10px}#stage{--d:min(52vw,28vh)}#flip{height:50px}}
+
+#share{margin:0 auto;background:none}
 </style>
 <script src="https://telegram.org/js/telegram-web-app.js?59" async></script>
 <main>
@@ -51,6 +54,7 @@ b{color:white;margin-left:6px}
 <div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
 </section>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
+<button hidden id="export"></button>
 </main>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=r0-371a5dff30f7"></script>
 </html>

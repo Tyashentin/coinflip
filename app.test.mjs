@@ -140,8 +140,9 @@ test("Failed storage write preserves in-session cooldown",async()=>{
 
 import {summarize} from "./panel.mjs";
 test("D7 uses mature participants and counts zero sessions in the funnel",()=>{
-  const session=(date,n)=>({version:14,variant:"qa",openedUTC:date,completed:n,
-    firstResultMs:n?10000:null,days:n?{[date]:n}:{}});
+  const session=(date,n)=>({version:14,variant:"qa",platform:"browser",source:"browser",
+    openedUTC:date,elapsedMs:15000,completed:n,firstResultMs:n?10000:null,
+    days:n?{[date]:n}:{},ignored:0,interrupted:0,gaps:0,gapMs:0});
   const a="2025-01-01",b="2025-01-08";
   const groups=[[session(a,0),session(b,999),session(b,1)],[session(a,12)],[session(b,100)]];
   const r=summarize(groups,b);

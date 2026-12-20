@@ -279,3 +279,31 @@ test('A render crossing midnight cannot move the completed toss to tomorrow',asy
   assert.equal(p.album().day,'2026-12-20');assert.equal(p.album().used,1);
   assert.deepEqual(JSON.parse(JSON.stringify(p.qa.report().days)),{'2026-12-19':12,'2026-12-20':1});
 });
+
+// Exercise the standalone model with two actual QA bundle local saves;
+// hydration here is test-only and does NOT install synchronization in the UI.
+test('Standalone sync prototype merges two generated QA saves; restored album renders both coins',async()=>{
+  const {snapshotFromAlbum,albumFromSnapshot,createMemoryR1Store,synchronizeR1}=await import('./qa/r1-sync-model.mjs');
+  const a=launch({userId:101,rewardValues:[0]}),b=launch({userId:101,rewardValues:[0xffffffff]});
+  await flips(a,3);await flips(b,3);
+  a.selectOwned();b.selectOwned();
+  const key='coinflip.r1.qa.v1.101';
+  assert.deepEqual(a.album().unlocked,['gold','goose']);
+  assert.deepEqual(b.album().unlocked,['gold','cat']);
+  // Read exactly what app wrote, not fixtures.
+  let left=snapshotFromAlbum(101,JSON.parse(a.storage.get(key)),'a');
+  let right=snapshotFromAlbum(101,JSON.parse(b.storage.get(key)),'b');
+  const store=createMemoryR1Store();
+  assert.equal((await synchronizeR1({store,getContext:()=>({epoch:1,snapshot:left}),applySnapshot:value=>{left=value;}})).status,'synced');
+  assert.equal((await synchronizeR1({store,getContext:()=>({epoch:1,snapshot:right}),applySnapshot:value=>{right=value;}})).status,'synced');
+  assert.deepEqual(right.unlocked,['gold','goose','cat']);assert.equal(right.used,3);assert.equal(right.step,0);
+  // Simulate a later restore to an empty browser profile using a seeded local save.
+  const saved=albumFromSnapshot(right);
+  const restored=launch({userId:101,storage:new Map([[key,JSON.stringify(saved)]])});
+  assert.deepEqual(restored.album(),saved);
+  assert.equal(restored.get('#coin').dataset.skin,'cat');
+  assert.match(restored.get('#album').textContent,/3\/3$/);
+  await restored.flip();
+  assert.deepEqual(restored.album(),saved);
+  assert.equal(restored.qa.report().completed,1);assert.equal(restored.adCalls(),0);
+});

@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>CoinFlip R2–R4 QA</title>
-<script>const qaMode=true,qaBuild="r234-1e47a885e497";</script>
+<script>const qaMode=true,qaBuild="r234-15769df6d49b";</script>
 <link rel="preload" as="image" href="eagle.webp">
 <link rel="preload" as="image" href="tails.webp">
 <style>
@@ -65,6 +65,7 @@ b{color:white;margin-left:6px}
 #choices button:focus-visible{outline:2px solid #fff}
 @media(max-width:370px){#sheet{padding:14px}#choices button{padding:8px;gap:6px;font-size:13px}}
 
+#skin-status{display:block;margin:6px 0 0;font-size:12px;color:#acb2ca}#preview-exit{margin:8px auto 0;padding:0 14px}.asset-note{font-size:10px;color:#ffdc91;max-width:6em;line-height:1.2} #choices button{height:auto;min-height:78px}
 #sheet,#qa-lab{max-height:82dvh;overflow:auto}
 #qa-lab{background:#121524;color:white;width:min(94%,440px);border:1px solid #ffffff25;border-radius:24px;padding:18px}
 #qa-lab::backdrop{background:#040611bf;backdrop-filter:blur(6px)}
@@ -93,13 +94,14 @@ b{color:white;margin-left:6px}
 <button id="flip">Подбросить / Flip coin</button>
 <div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
 <button hidden id="album"></button>
+<small id="skin-status" aria-live="polite"></small><button hidden id="preview-exit"></button>
 </section>
-<dialog id="sheet" aria-labelledby="albumTitle"><header><h2 id="albumTitle"></h2><button id="close">✕</button></header><button id="size-toggle" class="wide"></button><div id="choices"></div><div id="tracker"><div id="goal"></div><progress id="meter"></progress><small id="daily"></small></div><small id="rules"></small></dialog>
+<dialog id="sheet" aria-labelledby="albumTitle"><header><h2 id="albumTitle"></h2><button id="close">✕</button></header><div id="choices"></div><div id="tracker"><div id="goal"></div><progress id="meter"></progress><small id="daily"></small></div><small id="rules"></small></dialog>
 <button id="lab-open">QA · R3 / R4</button>
 <dialog id="qa-lab" aria-labelledby="lab-title"><header><h2 id="lab-title">QA</h2><button id="lab-close" aria-label="Close">✕</button></header><div id="lab-content"></div><p id="lab-status" role="status"></p></dialog>
 <button hidden id="export"></button>
 </main>
 <script>function qaBootFail(){document.querySelector("h1").textContent="Не удалось загрузить / Unable to load";document.querySelector("section p").textContent="Закройте и откройте приложение / Reopen the app";try{window.Telegram?.WebApp?.ready();}catch(e){}}</script>
-<script src="r234-engine.js?v=r234-1e47a885e497" onerror="qaBootFail()"></script>
-<script src="app.js?v=r234-1e47a885e497" onerror="qaBootFail()" onload="if(!window.__coinflipQA)qaBootFail()"></script>
+<script src="r234-engine.js?v=r234-15769df6d49b" onerror="qaBootFail()"></script>
+<script src="app.js?v=r234-15769df6d49b" onerror="qaBootFail()" onload="if(!window.__coinflipQA)qaBootFail()"></script>
 </html>

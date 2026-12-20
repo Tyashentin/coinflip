@@ -1,0 +1,27 @@
+✔ catalog 15/18 exact IDs and no duplicates (2.311275ms)
+✔ R1 migration keeps IDs, chosen coin, today's attempts, first meme guarantee (2.369093ms)
+✔ base 15 and experimental 18 cap plus backward clock (26.549662ms)
+✔ metals at 2 and 15, first meme at four attempts (1.026167ms)
+✔ 45th subsequent miss guarantees unique meme; prior full set reset (0.387935ms)
+✔ hero series not active at 15; at 18 precisely 0.45%, 180th reserve choice (0.804002ms)
+✔ hero guarantee mid bonus processes remainder only after choice (0.442818ms)
+✔ hero probability threshold exact and no duplicates independent of meme (15.780139ms)
+✔ postcard first actual result, cancellation, rolling 24h, no duplicate (0.65613ms)
+✔ ad one request/day incl cancel and no fill; preview isn't ownership (0.575088ms)
+✔ demo purchases idempotent, refund, cancellation, restore, actor isolation (0.481646ms)
+✔ guest confirmation separate, forwarding rejected, three flips, owner rights unchanged (0.703852ms)
+✔ guest expiry, decline, three slots, revocation, cooldown (0.409057ms)
+✔ comparison never fabricates revenue or D7 for absent data (0.24581ms)
+✔ ad policy alternatives isolated, unlock suppresses all and no carryover (0.220523ms)
+✔ free same-account snapshot union preserves opened IDs and never sums counters (0.587807ms)
+✔ three heroine badge needs three different days (0.307033ms)
+✔ runtime starts, migrates R1 read-only, flips and expands with account isolation (17.860346ms)
+✔ lab click purchase, duplicate, restore/refund, guest and ad mock (17.58687ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 204.092821

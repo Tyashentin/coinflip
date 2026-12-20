@@ -96,3 +96,4 @@ test("Share opens the bot link composer only on user action, without sending",as
  assert.equal(new URL(links[0]).searchParams.get("url"),"https://t.me/FlipMyCoinBot?startapp");
  p.get("#lang").onclick();assert.equal(p.get("#share").textContent,"Share");
 });
+test("no browser top redeclaration",()=>assert.doesNotMatch(app,/\b(?:const|let|class)\s+top\b/));

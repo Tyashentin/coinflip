@@ -1,31 +1,32 @@
-✔ catalog 15/18 exact IDs and no duplicates (2.284677ms)
-✔ R1 migration keeps IDs, chosen coin, today's attempts, first meme guarantee (1.730531ms)
-✔ base 15 and experimental 18 cap plus backward clock (17.516016ms)
-✔ metals at 2 and 15, first meme at four attempts (1.018156ms)
-✔ 45th subsequent miss guarantees unique meme; prior full set reset (0.375817ms)
-✔ hero series not active at 15; at 18 precisely 0.45%, 180th reserve choice (0.568668ms)
-✔ hero guarantee mid bonus processes remainder only after choice (0.529379ms)
-✔ hero probability threshold exact and no duplicates independent of meme (11.665019ms)
-✔ postcard first actual result, cancellation, rolling 24h, no duplicate (0.516018ms)
-✔ ad one request/day incl cancel and no fill; preview isn't ownership (0.5969ms)
-✔ demo purchases idempotent, refund, cancellation, restore, actor isolation (0.421075ms)
-✔ guest confirmation separate, forwarding rejected, three flips, owner rights unchanged (0.441135ms)
-✔ guest expiry, decline, three slots, revocation, cooldown (0.357098ms)
-✔ comparison never fabricates revenue or D7 for absent data (0.176957ms)
-✔ ad policy alternatives isolated, unlock suppresses all and no carryover (0.169506ms)
-✔ free same-account snapshot union preserves opened IDs and never sums counters (0.387624ms)
-✔ three heroine badge needs three different days (0.280103ms)
-✔ runtime starts, migrates R1 read-only, flips and expands with account isolation (15.077588ms)
-✔ lab click purchase, duplicate, restore/refund, guest and ad mock (14.896864ms)
-✔ full catalog upgrade from existing 15-slot QA save and preview toss uses chosen skin without persisting it (44.348679ms)
-✔ original atlas manifest maps all nine meme pairs and clearly marks missing originals (5.290502ms)
-✔ Both face nodes follow preview through a flip, then restore the owned selection (8.134978ms)
-✔ Share opens the bot link composer only on user action, without sending (2.609998ms)
-ℹ tests 23
+✔ catalog 15/18 exact IDs and no duplicates (2.174671ms)
+✔ R1 migration keeps IDs, chosen coin, today's attempts, first meme guarantee (1.654997ms)
+✔ base 15 and experimental 18 cap plus backward clock (24.51213ms)
+✔ metals at 2 and 15, first meme at four attempts (0.935792ms)
+✔ 45th subsequent miss guarantees unique meme; prior full set reset (0.33148ms)
+✔ hero series not active at 15; at 18 precisely 0.45%, 180th reserve choice (0.82815ms)
+✔ hero guarantee mid bonus processes remainder only after choice (0.488587ms)
+✔ hero probability threshold exact and no duplicates independent of meme (15.652354ms)
+✔ postcard first actual result, cancellation, rolling 24h, no duplicate (0.607717ms)
+✔ ad one request/day incl cancel and no fill; preview isn't ownership (0.581758ms)
+✔ demo purchases idempotent, refund, cancellation, restore, actor isolation (0.554808ms)
+✔ guest confirmation separate, forwarding rejected, three flips, owner rights unchanged (0.624002ms)
+✔ guest expiry, decline, three slots, revocation, cooldown (0.435467ms)
+✔ comparison never fabricates revenue or D7 for absent data (0.225701ms)
+✔ ad policy alternatives isolated, unlock suppresses all and no carryover (0.212531ms)
+✔ free same-account snapshot union preserves opened IDs and never sums counters (0.480986ms)
+✔ three heroine badge needs three different days (0.292261ms)
+✔ runtime starts, migrates R1 read-only, flips and expands with account isolation (19.712569ms)
+✔ lab click purchase, duplicate, restore/refund, guest and ad mock (19.15644ms)
+✔ full catalog upgrade from existing 15-slot QA save and preview toss uses chosen skin without persisting it (59.867509ms)
+✔ original atlas manifest maps all nine meme pairs and clearly marks missing originals (1.759515ms)
+✔ Both face nodes follow preview through a flip, then restore the owned selection (3.264354ms)
+✔ Share opens the bot link composer only on user action, without sending (1.49842ms)
+✔ no browser top redeclaration (0.268365ms)
+ℹ tests 24
 ℹ suites 0
-ℹ pass 23
+ℹ pass 24
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 233.387993
+ℹ duration_ms 241.965692

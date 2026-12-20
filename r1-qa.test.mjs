@@ -8,15 +8,18 @@ import {execFileSync} from 'node:child_process';
 import {runInNewContext} from 'node:vm';
 
 const root=resolve(import.meta.dirname),tmp=mkdtempSync(join(tmpdir(),'coinflip-r1-')),out=join(tmp,'dist');
-let html,js;
+let html,js,controlHtml,controlJs;
+const controlOut=join(tmp,'control');
 before(()=>{
   // Optional exact prior bundle for a red/green regression check. Default tests build current sources.
   if(process.env.COINFLIP_R1_TEST_BUNDLE) cpSync(resolve(process.env.COINFLIP_R1_TEST_BUNDLE),out,{recursive:true});
   else execFileSync(process.execPath,[join(root,'build-r1-qa.mjs'),root,out],{stdio:'inherit'});
   html=readFileSync(join(out,'index.html'),'utf8');js=readFileSync(join(out,'app.js'),'utf8');
+  execFileSync(process.execPath,[join(root,'build-r1-qa.mjs'),root,controlOut,'--control'],{stdio:'inherit'});
+  controlHtml=readFileSync(join(controlOut,'index.html'),'utf8');controlJs=readFileSync(join(controlOut,'app.js'),'utf8');
 });
 after(()=>rmSync(tmp,{force:true,recursive:true}));
-function launch({query='',storage=new Map(),userId,platform='ios',initData='mock',failWrites=false,failReads=false,rewardValues=[],wall=Date.UTC(2026,11,19)}={}){
+function launch({query='',storage=new Map(),userId,platform='ios',initData='mock',failWrites=false,failReads=false,rewardValues=[],wall=Date.UTC(2026,11,19),control=false,audioMock=false,recordingMock=false}={}){
   const nodes=new Map(),timers=new Map(),images=[],requests=[],inserted=[], listeners=new Map();
   const listen=(k,fn)=>listeners.set(k,[...(listeners.get(k)||[]),fn]);
   const emit=k=>(listeners.get(k)||[]).forEach(fn=>fn());
@@ -33,7 +36,7 @@ function launch({query='',storage=new Map(),userId,platform='ios',initData='mock
         wallTime=onResultRender.wall;onResultRender=null;
       }
       return [];
-    },createElement:el,addEventListener(){}};
+    },createElement:el,addEventListener(k,fn){listen("doc:"+k,fn);}};
   const get=k=>document.querySelector(k);
   get('#sheet').showModal=()=>{get('#sheet').open=true;};get('#sheet').close=()=>{get('#sheet').open=false;};
   const ctx={document,URLSearchParams,location:{search:query,protocol:'https:'},
@@ -47,22 +50,39 @@ function launch({query='',storage=new Map(),userId,platform='ios',initData='mock
       return b;
     }},
     matchMedia:()=>({matches:true}),Image:class{set src(url){images.push({url,image:this});}},
-    fetch:async url=>{requests.push(url);return {ok:false};},
+    fetch:async url=>{requests.push(url);return recordingMock?{ok:true,arrayBuffer:async()=>readFileSync(join(root,'coin.mp3')).buffer}:{ok:false};},
     localStorage:{getItem(k){if(failReads)throw Error('unavailable');return storage.get(k)??null;},setItem(k,v){if(failWrites)throw Error('offline');storage.set(k,v);}},
     setTimeout(fn,ms){timers.set(fn,ms);return fn;},clearTimeout(fn){timers.delete(fn);},
     addEventListener:listen,tads:{ads:{init(){adCalls++;throw Error('must not run');}}},console:{warn(){}}};
   const sdk=(id,platform='ios',initData='mock')=>({platform,initData,initDataUnsafe:id===null?{}:{user:{id,language_code:'ru'}},ready(){},expand(){},isVersionAtLeast(){return false;}});
+  const audioLog={oscillators:[],sources:[],buses:[],muted:[]};
+  if(recordingMock)ctx.OfflineAudioContext=class{async decodeAudioData(){return {duration:1.128};}};
+  if(audioMock){
+    const param=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){},setTargetAtTime(value){if(value===0)audioLog.muted.push(this);}});
+    const node=()=>({connect(to){this.connected=to;return to;},disconnect(){this.disconnected=true;}});
+    ctx.AudioContext=class{
+      constructor(){this.sampleRate=48000;this.destination={};}
+      get currentTime(){return now/1000;}
+      resume(){return Promise.resolve();}
+      createBuffer(_channels,length){return {getChannelData(){return new Float32Array(length);}};}
+      createBufferSource(){const x={...node(),start(...a){this.starts=a;}};audioLog.sources.push(x);return x;}
+      createGain(){const x={...node(),gain:param()};audioLog.buses.push(x);return x;}
+      createOscillator(){const x={...node(),frequency:param(),start(at){this.startAt=at;},stop(at){this.stopAt=at;}};audioLog.oscillators.push(x);return x;}
+    };
+  }
   if(userId!==undefined)ctx.Telegram={WebApp:sdk(userId,platform,initData)};
   ctx.window=ctx;
-  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);runInNewContext(js,ctx);
+  const documentHTML=control?controlHtml:html,script=control?controlJs:js;
+  runInNewContext(documentHTML.match(/<script>([\s\S]*?)<\/script>/)[1],ctx);runInNewContext(script,ctx);
   get('#sound').onclick();
   const advance=async ms=>{now+=ms;wallTime+=ms;for(const [fn,delay] of [...timers])if(delay<=ms){timers.delete(fn);await fn();}};
-  return {get,images,requests,inserted,storage,
+  return {get,images,requests,inserted,storage,audioLog,art:(id,side)=>runInNewContext('medallion('+JSON.stringify(id)+','+side+')',ctx),
     setAccount(id,{platform='ios',initData='mock',notify=true,same=false}={}){
       const next=sdk(id,platform,initData);
       if(same)Object.assign(ctx.Telegram.WebApp,next);else ctx.Telegram={WebApp:next};
       if(notify)emit('focus');
     },qa:ctx.__coinflipQA,adCalls:()=>adCalls,draws:()=>draws,rewardDraws:()=>rewardDraws,rewardObservations,advance,
+    setHidden(value){document.hidden=value;emit("doc:visibilitychange");},
     setClock(value){wallTime=Date.parse(value);assert.ok(Number.isFinite(wallTime));},
     clockDuringResultRender(value){onResultRender={before:ctx.__coinflipQA.report().completed,wall:Date.parse(value)};},
     album:()=>JSON.parse(runInNewContext('JSON.stringify(album)',ctx)),
@@ -82,7 +102,7 @@ test('Gold startup and three tosses do not request skin sheet; open gallery lazi
   for(let i=0;i<3;i++)await p.flip();
   assert.equal(p.album().unlocked.length,2);assert.equal(p.images.length,0);
   assert.deepEqual(Array.from(p.qa.state().counts),[2,1]);
-  assert.equal(p.qa.report().variant,'r1-qa');assert.equal(p.qa.report().version,16);
+  assert.equal(p.qa.report().variant,'r1-qa');assert.equal(p.qa.report().version,17);
   p.selectOwned();assert.equal(p.images.length,1);assert.equal(p.images[0].url,'skins/1.webp');
   assert.equal(p.get('#coin').dataset.skin,p.album().selected);
   assert.notEqual(p.album().selected,'gold');
@@ -306,4 +326,100 @@ test('Standalone sync prototype merges two generated QA saves; restored album re
   await restored.flip();
   assert.deepEqual(restored.album(),saved);
   assert.equal(restored.qa.report().completed,1);assert.equal(restored.adCalls(),0);
+});
+
+test('atlas crop keeps complete measured rim extents and correct left/right rows',()=>{
+  const p=launch();
+  for(const [id,side,box] of [['goose',0,'24 5 488 491'],['goose',1,'512 5 488 491'],['cat',0,'20 986 490 504'],['cat',1,'512 986 490 504']]){
+    const svg=p.art(id,side);assert.ok(svg.includes('viewBox="'+box+'"'));
+    assert.match(svg,/preserveAspectRatio="none"/);
+    assert.match(svg,/href="skins\/1.webp"/);
+  }
+  assert.throws(()=>p.art("unknown",0),/Unknown artwork/);
+});
+test('reduced-motion land fades launch bus, goose/cat distinct short sounds, muted rapid tosses silent',async()=>{
+  for(const [value,id,type] of [[0,'goose','triangle'],[0xffffffff,'cat','sine']]){
+    const p=launch({audioMock:true,rewardValues:[value]});await flips(p,3);p.selectOwned();
+    assert.equal(p.album().selected,id);
+    p.get('#sound').onclick(); // harness defaults muted
+    await p.flip();
+    const calls=p.audioLog.oscillators.filter(x=>x.type===type);
+    assert.equal(calls.length,1);assert.ok(Math.abs(calls[0].stopAt-calls[0].startAt-.11)<.00001);
+    assert.ok(p.audioLog.muted.length>=1); // launch -> reduced landing
+    const previous=p.audioLog.muted.length;await p.flip();assert.ok(p.audioLog.muted.length>=previous+2);
+    p.get('#sound').onclick();const n=p.audioLog.oscillators.length;
+    await p.flip();assert.equal(p.audioLog.oscillators.length,n);
+    assert.equal(p.qa.report().completed,6);
+  }
+});
+test('private paired control gold-only; no art or collection writes, cannot toggle with URL, preserved pilot save',async()=>{
+  const p=launch({userId:101});await flips(p,3);p.selectOwned();
+  const old=[...p.storage.entries()];
+  const c=launch({control:true,storage:p.storage,userId:101,query:'?r1=1&qa=0'});
+  await flips(c,5);
+  assert.deepEqual([...c.storage.entries()],old);
+  assert.equal(c.images.length,0);assert.deepEqual(c.requests,['coin.mp3']);
+  assert.equal(c.rewardDraws(),0);assert.equal(c.adCalls(),0);
+  assert.doesNotMatch(controlHtml,/id="(?:album|sheet|share)"/);
+  assert.ok(!readdirSync(controlOut).includes('skins'));
+  assert.equal(c.qa.report().variant,'r1-control-qa');assert.equal(c.qa.report().version,17);
+  assert.match(c.qa.report().build,/^r1-[0-9a-f]{12}$/);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.qa.report().coinDays)),{'2026-12-19':{gold:5,goose:0,cat:0}});
+  assert.equal(launch({storage:p.storage,userId:101}).album().selected,p.album().selected);
+});
+test('v17 reports actual visible coin per UTC date, not a preview or locked identity',async()=>{
+  const p=launch({rewardValues:[0]});await flips(p,3);p.selectOwned();await p.flip();
+  p.setClock(day(20));await p.flip();
+  assert.deepEqual(JSON.parse(JSON.stringify(p.qa.report().coinDays)),{'2026-12-19':{gold:3,goose:1,cat:0},'2026-12-20':{gold:0,goose:1,cat:0}});
+  p.images[0].image.onerror();await p.flip();
+  assert.equal(p.qa.report().coinDays['2026-12-20'].gold,1);
+  assert.equal(p.qa.report().version,17);assert.match(p.qa.report().build,/^r1-[0-9a-f]{12}$/);
+  assert.equal(p.album().selected,'goose');
+});
+
+test('meme outcome text explicitly matches yes/no side in RU and EN; gold wording unchanged',async()=>{
+  const p=launch({rewardValues:[0]});await flips(p,3);p.selectOwned();
+  await p.flip();assert.equal(p.get('h1').textContent,'Решка · Нет');
+  p.get('#lang').onclick();assert.equal(p.get('h1').textContent,'Tails · No');
+  await p.flip();assert.equal(p.get('h1').textContent,'Heads · Yes');
+  p.images[0].image.onerror();await p.flip();
+  assert.ok(['Heads','Tails'].includes(p.get('h1').textContent));
+});
+test('actual paired v17 reports are accepted by offline #8 review with no fabricated revenue',async()=>{
+  const {reviewR1}=await import('./qa/r1-pilot-review.mjs');
+  const p=launch({rewardValues:[0]}),c=launch({control:true});
+  await flips(p,3);p.selectOwned();await p.flip();await c.flip();
+  const report=x=>JSON.parse(JSON.stringify(x.qa.report()));
+  const pr=report(p),cr=report(c);
+  const r=reviewR1({from:'2026-12-19',through:'2026-12-19',asOfUTC:'2026-12-20',
+    builds:{pilot:pr.build,control:cr.build},participants:[
+      {arm:'pilot',enrolledUTC:'2026-12-19',coverageThrough:'2026-12-19',reports:[pr]},
+      {arm:'control',enrolledUTC:'2026-12-19',coverageThrough:'2026-12-19',reports:[cr]}
+    ]});
+  assert.equal(r.groups.pilot.completed,4);assert.equal(r.groups.control.completed,1);
+  assert.equal(r.groups.pilot.revenue,null);assert.equal(r.d7Difference,null);
+  assert.equal(r.decision,'not-evaluated');
+});
+
+test('gold uses original recording segments with reduced-motion fade; hide and audio failure cannot block outcome',async()=>{
+  const p=launch({audioMock:true,recordingMock:true});
+  await new Promise(resolve=>setImmediate(resolve)); // mock decode completes
+  p.get('#sound').onclick();await p.flip();
+  assert.deepEqual(p.audioLog.sources.slice(0,2).map(s=>s.starts.slice(1)),[[0,.48],[.5,.13]]);
+  assert.ok(p.audioLog.muted.length>=1);
+  const muted=p.audioLog.muted.length;p.setHidden(true);assert.ok(p.audioLog.muted.length>muted);
+  const sounds=p.audioLog.sources.length;await p.flip();assert.equal(p.audioLog.sources.length,sounds);
+  assert.equal(p.qa.report().completed,2);
+  const noDevice=launch({rewardValues:[0]});noDevice.get('#sound').onclick();
+  await flips(noDevice,3);assert.equal(noDevice.qa.report().completed,3);assert.equal(noDevice.album().unlocked.length,2);
+});
+
+test('corrupt stored counters keep recognized openings visible and preserve original save without overwrite',async()=>{
+  const storage=new Map([['coinflip.r1.qa.v1.101',JSON.stringify({selected:'goose',unlocked:['gold','goose'],day:'not-a-date',used:999,step:44})]]);
+  const original=storage.get('coinflip.r1.qa.v1.101');
+  const p=launch({storage,userId:101});
+  assert.deepEqual(p.album().unlocked,['gold','goose']);assert.equal(p.get('#coin').dataset.skin,'goose');
+  assert.equal(p.album().used,12);assert.match(p.get('#rules').textContent,/Прогресс только в этой вкладке/);
+  await p.flip();assert.equal(p.qa.report().completed,1);
+  assert.equal(storage.get('coinflip.r1.qa.v1.101'),original);
 });

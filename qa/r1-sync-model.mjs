@@ -24,7 +24,7 @@ export function normalizeR1(snapshot) {
   const {day, used, step, selection} = snapshot;
   const maxStep = unlocked.length === 1 ? 3 : unlocked.length === 2 ? 44 : 0;
   if (!validDay(day) || !integer(used, 0, 12) || !integer(step, 0, maxStep) ||
-      (day === "" && (used !== 0 || step !== 0 || unlocked.length !== 1))) fail("Invalid progress");
+      (day === "" && (used !== 0 || step !== 0))) fail("Invalid progress");
   if (!selection || !unlocked.includes(selection.id) ||
       !integer(selection.serial, 0, Number.MAX_SAFE_INTEGER) || !writerOK(selection.writer)) fail("Invalid selection");
   return {

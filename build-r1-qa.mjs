@@ -4,6 +4,8 @@ import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const source=resolve(process.argv[2]||'.'),out=resolve(process.argv[3]||'dist-r1-qa');
+const control=process.argv[4]==='--control';
+assert.ok(process.argv.length<=5 && (process.argv[4]===undefined||control),'Unknown build mode');
 const blobs={'index.html':'fc29034120a46c7fb7b644ea0a14f6014d91c2d8','app.js':'b56e012dce80c7aa2546dc073b23192e654a4024','coin.mp3':'2a124cb5391845bd7bb891da5f04b68b52c51bae','eagle.webp':'e47eb000a50d435fe4f45f663f9da7e8daa91861','tails.webp':'105058748fdc88f57d3f3f9ed536aa4b3906c919','skins/1.webp':'93508b140ff7c636aa8e14a9d290ef4dc79294b7'};
 for(const [file,sha] of Object.entries(blobs)){
   const b=readFileSync(join(source,file));
@@ -28,7 +30,7 @@ js=replace(js,/    else afterResult\(\);\n/,'');
 js=replace(js,/\$\("#share"\)\.onclick[\s\S]*?(?=function init\(\))/,'const adStatus = "qa-disabled";\ndocument.addEventListener("visibilitychange",()=>logQA(document.hidden ? "hidden" : "visible"));\n\n');
 js=replace(js,/  if\(!pilot\) prepareAds\(\);\n/,'');
 // Different telemetry schema/id, so R1 pilot cannot enter baseline R0 calculations.
-js=js.replaceAll('version:14','version:16');
+js=js.replaceAll('version:14','version:17');
 js=replace(js,/variant:"qa"/,'variant:"r1-qa"');
 // Defer the shared art sheet until a gallery or a saved non-gold selection needs it.
 // A failed sheet is a visual issue only; never revoke already owned skins.
@@ -68,9 +70,24 @@ function loadAlbum(key){
     volatile=true;
   }else if(key!==null)try{
     const a=JSON.parse(localStorage.getItem(key));
-    if(a && Array.isArray(a.unlocked) && a.unlocked[0]==="gold" && a.unlocked.includes(a.selected)
-      && a.unlocked.every(id=>skins.some(s=>s[0]===id)) && new Set(a.unlocked).size===a.unlocked.length
-      && Number.isInteger(a.used)&&a.used>=0&&a.used<=12&&Number.isInteger(a.step)&&a.step>=0&&a.step<45) album=a;
+    if(a!==null){
+      const owns=a && Array.isArray(a.unlocked) && a.unlocked[0]==="gold" &&
+        a.unlocked.every(id=>skins.some(s=>s[0]===id)) && new Set(a.unlocked).size===a.unlocked.length;
+      const validDate=typeof a?.day==="string" && (a.day==="" ||
+        (/^\\d{4}-\\d{2}-\\d{2}$/.test(a.day) && Number.isFinite(Date.parse(a.day+"T00:00:00Z")) &&
+        new Date(a.day+"T00:00:00Z").toISOString().slice(0,10)===a.day));
+      const maxStep=owns?(a.unlocked.length===1?3:a.unlocked.length===2?44:0):0;
+      const validUsed=Number.isInteger(a?.used)&&a.used>=0&&a.used<=12;
+      const validStep=Number.isInteger(a?.step)&&a.step>=0&&a.step<=maxStep;
+      if(owns && a.unlocked.includes(a.selected) && validDate && validUsed && validStep &&
+        (a.day!=="" || (a.used===0&&a.step===0))) album=a;
+      else{
+        // Keep malformed storage untouched; salvage only valid known rights in memory.
+        readBlocked=true;volatile=true;
+        if(owns)album={selected:a.unlocked.includes(a.selected)?a.selected:"gold",unlocked:a.unlocked,
+          day:new Date().toISOString().slice(0,10),used:12,step:validStep?a.step:0};
+      }
+    }
   }catch{volatile=true;readBlocked=true;}
   paint();
 }
@@ -132,12 +149,52 @@ js=replace(js,/function reward\(\)\{/,'function reward(completedAt){');
 js=replace(js,/progress\(album,new Date\(\)\.toISOString\(\)\.slice\(0,10\),randomReward\);/,'progress(album,new Date(completedAt).toISOString().slice(0,10),randomReward);');
 js=replace(js,/    result=next;\n    counts\[next\]\+\+;/,'    const completedAt=Date.now();\n    result=next;\n    counts[next]++;');
 js=replace(js,/    logQA\("flip_result"\);\n    if\(pilot\) reward\(\);/,'    logQA("flip_result",completedAt);\n    if(pilot) reward(completedAt);');
+// Asset coordinates measured on the actual source sheet, retaining the rim.
+js=replace(js,/function medallion\(id,back=false\)\{[\s\S]*?(?=function progress\()/,`const artBoxes=Object.freeze({
+  goose:Object.freeze(["24 5 488 491","512 5 488 491"]),
+  cat:Object.freeze(["20 986 490 504","512 986 490 504"])
+});
+function medallion(id,back=false){
+  const box=artBoxes[id]?.[back?1:0];
+  if(!box) throw Error("Unknown artwork");
+  return '<svg viewBox="'+box+'" preserveAspectRatio="none" aria-hidden="true" style="width:100%;height:100%;margin:0;border-radius:50%;overflow:hidden;filter:none"><image href="skins/1.webp" width="1024" height="1536"/></svg>';
+}
+`);
+js=replace(js,/function mute\(\)\{\n  if\(!speaker\) return;\n  speaker\.gain\.setTargetAtTime\(0,audio\.currentTime,\.002\);\n  speaker=null;\n\}/,`function mute(){
+  if(!speaker) return;
+  const previous=speaker;
+  speaker=null;
+  try { previous.gain.setTargetAtTime(0,audio.currentTime,.002); }
+  catch { try {previous.disconnect();}catch{} }
+}`);
+js=replace(js,/  if\(!enabled \|\| document\.hidden\) return;\n  try \{/,'  if(!enabled || document.hidden) return;\n  if(!launch && short && speaker) mute(); // rapid reduced-motion land: fade launch bus\n  try {');
+js=replace(js,/document\.addEventListener\("visibilitychange",\(\)=>logQA\(document\.hidden \? "hidden" : "visible"\)\);/,'document.addEventListener("visibilitychange",()=>{if(document.hidden)mute();logQA(document.hidden ? "hidden" : "visible");});');
+// Symbols at thumbnail size should not be the only cue to a result.
+js=replace(js,/  \$\("h1"\)\.textContent = w\[busy \? 3 : result\];/,'  const sideLabel=pilot && !busy && result<2 && ["goose","cat"].includes(coin.dataset.skin) ? (language==="ru"?(result?"Нет":"Да"):(result?"No":"Yes")) : "";\n  $("h1").textContent = w[busy ? 3 : result]+(sideLabel?" · "+sideLabel:"");');
+// Paired-pilot reports are distinct from v16 and baseline. Only daily
+// counts by visible coin, no account/device/participant identifiers.
+js=replace(js,/const days = \{\};/,'const days = {}, coinDays = {};');
+js=replace(js,/return \{version:17, variant:"r1-qa", platform,/,'return {version:17, variant:"r1-qa", build:qaBuild, platform,');
+js=replace(js,/completed:counts\[0\]\+counts\[1\], days:\{\.\.\.days\}, ignored,/,'completed:counts[0]+counts[1], days:{...days}, coinDays:Object.fromEntries(Object.entries(coinDays).map(([d,c])=>[d,{...c}])), ignored,');
+js=replace(js,/    days\[day\]=\(days\[day\]\|\|0\)\+1;/,'    days[day]=(days[day]||0)+1;\n    const skin=pilot && ["goose","cat"].includes(coin.dataset.skin)?coin.dataset.skin:"gold";\n    const row=coinDays[day]??(coinDays[day]={gold:0,goose:0,cat:0});\n    row[skin]++;');
+// Private paired experiment: pin the arm in the build, not a user query.
+// This keeps local rights intact when opening the isolated control.
+js=replace(js,/const changed=syncAlbumIdentity\(\);/,'const changed=pilot && syncAlbumIdentity();');
+if(control){
+  js=replace(js,/const pilot = true;/,'const pilot = false;');
+  js=replace(js,/variant:"r1-qa"/,'variant:"r1-control-qa"');
+  html=replace(html,/<title>CoinFlip R1 QA<\/title>/,'<title>CoinFlip R1 control QA</title>');
+  html=replace(html,/<small>R1 QA<\/small>/,'<small>Control QA</small>');
+  html=replace(html,/<button hidden id="album"><\/button>\n/,'');
+  html=replace(html,/<dialog id="sheet"[\s\S]*?<\/dialog>\n/,'');
+}
 const tag=createHash('sha256').update(js).digest('hex').slice(0,12);
 html=replace(html,/<script src="app\.js\?v=\d+"><\/script>/,'<script src="app.js?v=r1-'+tag+'"></script>');
+html=replace(html,/<script>const qaMode=true;<\/script>/,'<script>const qaMode=true,qaBuild="r1-'+tag+'";</script>');
 assert.doesNotMatch(html+js,/tads\.me|window\.tads|prepareAds|showAd|afterResult|FULLSCREEN_REWARDED|FlipMyCoinBot|skins\/[24]\.webp|#share\b/i);
-assert.match(js,/const pilot = true;/);assert.match(js,/const adStatus = "qa-disabled";/);
+assert.ok(js.includes("const pilot = "+(!control)+";"));assert.match(js,/const adStatus = "qa-disabled";/);
 new Function(js);
-mkdirSync(join(out,'skins'),{recursive:true});
-for(const file of Object.keys(blobs).filter(x=>x!=='app.js'&&x!=='index.html'))copyFileSync(join(source,file),join(out,file));
+mkdirSync(control?out:join(out,'skins'),{recursive:true});
+for(const file of Object.keys(blobs).filter(x=>x!=='app.js'&&x!=='index.html'&&(!control||x!=='skins/1.webp')))copyFileSync(join(source,file),join(out,file));
 writeFileSync(join(out,'index.html'),html);writeFileSync(join(out,'app.js'),js);
-console.log('R1 QA r1-'+tag+' — six files, three prototype coins, no TADS, no external sharing');
+console.log('R1 QA r1-'+tag+' — '+(control?'control, five files, gold only':'pilot, six files, three prototype coins')+', no TADS, no external sharing');

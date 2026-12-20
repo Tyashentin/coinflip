@@ -26,7 +26,7 @@ def flip(page):
     n = page.evaluate("__coinflipQA.report().completed")
     page.locator("#flip").click()
     page.wait_for_function("n => __coinflipQA.report().completed === n && !__coinflipQA.state().busy", arg=n + 1)
-    assert page.locator("h1").inner_text() in ("Орёл", "Решка")
+    assert page.locator("h1").inner_text() in ("Орёл", "Решка", "Орёл · Да", "Решка · Нет")
 def skin(page):
     return page.locator("#coin").get_attribute("data-skin")
 def album_count(page, n):

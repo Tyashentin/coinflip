@@ -1,0 +1,10 @@
+{
+  "from": "2026-12-19",
+  "through": "2026-12-19",
+  "asOfUTC": "2026-12-20",
+  "builds": {
+    "pilot": "r1-d1473ce13f35",
+    "control": "r1-c541c1d44ce5"
+  },
+  "participants": []
+}

@@ -10,6 +10,9 @@ const words = {
 let language = navigator.language.startsWith("ru") ? "ru" : "en";
 let result = 2, busy = false, enabled = true, audio, tg, manual = false;
 const counts = [0,0];
+// R1 pilot: start with gold and unlock two meme coins. The full catalog stays
+// in collection.js for the later rollout after the pilot is reviewed.
+const skins = wardrobe(createCollection(true));
 
 function render(){
   const w = words[language];
@@ -24,14 +27,15 @@ function render(){
   $("#share span").textContent = w[6];
   $("#sound").ariaLabel = w[7];
   $("#sound").setAttribute("aria-pressed", enabled);
-  document.querySelectorAll("b").forEach((el,n)=>el.textContent=counts[n]);
+  document.querySelectorAll(".row b").forEach((el,n)=>el.textContent=counts[n]);
+  skins.update();
 }
 $("#lang").onclick = () => {
   manual = true;
   language = language === "ru" ? "en" : "ru";
   render();
 };
-$("#sound").onclick = () => {enabled = !enabled; if(!enabled) mute(); render()};
+$("#sound").onclick = () => {enabled = !enabled; if(!enabled) mute(); else skins.soundOn(); render()};
 
 // Объёмный край и две чеканные стороны.
 for(let z=-6;z<=6;z++){
@@ -73,6 +77,7 @@ const contacts = [
 const settleTime = contacts[contacts.length-1][0];
 let speaker;
 function mute(){
+  skins.stopSound();
   if(!speaker) return;
   speaker.gain.setTargetAtTime(0,audio.currentTime,.002);
   speaker=null;
@@ -160,7 +165,7 @@ function playCoin(ctx,output,at,launch,short){
   }
 }
 
-function feedback(event,short=false){
+function feedback(event,short=false,side){
   const launch=event==="launch";
   try {
     if(tg?.isVersionAtLeast("6.1")) tg.HapticFeedback.impactOccurred(launch?"light":"medium");
@@ -174,6 +179,7 @@ function feedback(event,short=false){
       speaker=audio.createGain();
       speaker.connect(audio.destination);
     }
+    if(!launch&&skins.play(audio,speaker,side))return;
     playCoin(audio,speaker,audio.currentTime+.006,launch,short);
   } catch(error){
     console.warn("Coin audio unavailable",error);
@@ -213,7 +219,8 @@ async function motion(duration, sample){
 }
 
 async function flip(){
-  if(busy) return;
+  if(busy || $("#album").open) return;
+  skins.stopSound();
   if(adStatus==="scheduled") adStatus="next-flip";
   clearTimeout(pendingAd);
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
@@ -225,7 +232,7 @@ async function flip(){
   try {
     if(matchMedia("(prefers-reduced-motion: reduce)").matches){
       await new Promise(resolve=>setTimeout(resolve,150));
-      feedback("land",true);
+      feedback("land",true,next);
     } else {
       // Разгон, свободный полёт по параболе, касание под углом.
       await motion(80,t=>[start+13-15*t*t,-12-4*t*t,-3*t*t]);
@@ -234,7 +241,7 @@ async function flip(){
         -16+10*t+20*Math.sin(Math.PI*t),
         120*t*(1-t)-3*(1-t)
       ]);
-      feedback("land");
+      feedback("land",false,next);
       await motion(settleTime,t=>settle(t,end));
     }
   } catch(error){
@@ -244,8 +251,10 @@ async function flip(){
     result=next;
     counts[next]++;
     busy=false;
+    let unlocked=false;
+    try { unlocked=skins.onFlip(); } catch(error) { console.warn("Collection unavailable",error); }
     render();
-    afterResult();
+    if(!unlocked) afterResult();
   }
 }
 $("#stage").onclick = $("#flip").onclick = flip;
@@ -266,7 +275,7 @@ const brand = $("header strong");
 brand.onclick = () => {
   let seconds = 0;
   try { seconds = Math.max(0, Math.ceil((Number(localStorage.getItem(lastAd))+180000-Date.now())/1000)); } catch {}
-  $("p").textContent = "TADS v12 · " + adStatus + (seconds ? " · "+seconds+"s" : "");
+  $("p").textContent = "TADS v13 · " + adStatus + (seconds ? " · "+seconds+"s" : "");
 };
 let controller, pendingAd, eligible = false;
 const lastAd = "coinflip.lastAd";
@@ -301,7 +310,7 @@ function prepareAds(){
 
 function canShow(){
   try {
-    return Date.now() >= requestUntil && controller && !document.hidden && !busy &&
+    return Date.now() >= requestUntil && controller && !document.hidden && !busy && !$("#album").open &&
       Date.now() - Number(localStorage.getItem(lastAd)) >= 180000;
   } catch { return false; }
 }
@@ -332,6 +341,7 @@ function init(){
   const sdk=window.Telegram?.WebApp;
   if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
   tg=sdk;
+  skins.accountFor(tg);
   if(!manual && tg.initDataUnsafe.user?.language_code)
     language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
   render();
@@ -339,7 +349,13 @@ function init(){
   tg.expand();
   prepareAds();
 }
+const telegramScript=document.querySelector('script[src*="telegram.org/js/"]');
+skins.accountFor(window.Telegram?.WebApp);
+function finishLoading(){
+  if(!tg){skins.accountFor(window.Telegram?.WebApp||{});render()}
+}
+telegramScript.addEventListener("error",finishLoading);
+setTimeout(finishLoading,6000);
 render();
 init();
-document.querySelector('script[src*="telegram.org/js/"]').addEventListener("load",init);
-
+telegramScript.addEventListener('load',init);

@@ -1,0 +1,34 @@
+.custom .face{box-shadow:none}
+.custom .face svg{visibility:hidden}
+#collection{width:min(100%,335px);margin:18px auto 0;padding:0 14px;gap:9px;border:1px solid #ffffff12;background:#151927;color:#f9e2aa;height:48px;border-radius:16px;font-weight:600}
+#collection svg{width:18px;flex-shrink:0}
+#collectionTitle{font-size:13px}
+#owned{font-size:12px;color:#b7bdd5;white-space:nowrap}
+#notice{margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c3c8db;font-size:13px}
+#collection.new{border-color:#ffcd7566;background:#2a211b}
+.new #collectionTitle,.new #owned{display:none}
+.new #notice{color:#ffdc8d;font-size:14px;margin-left:0;margin-right:auto}
+#collection:after{content:"›";font-size:20px}
+#album{width:min(100%,490px);max-width:100%;max-height:90vh;max-height:90dvh;padding:0 16px max(24px,env(safe-area-inset-bottom));border-radius:24px 24px 0 0;border:1px solid #ffffff13;color:inherit;background:#101320;margin:auto auto 0;overscroll-behavior:contain}
+#album::backdrop{background:#03050bc4}
+body:has(dialog[open]){overflow:hidden}
+#album header{position:sticky;top:0;z-index:1;background:#101320;padding:12px 0}
+#albumName{font-size:24px;letter-spacing:-.9px;margin:0}
+#albumCount{color:#ffda86;font-weight:700;margin-right:auto}
+#exit{font:24px system-ui}
+#progress{background:#1b2031;border-radius:16px;padding:14px;font-size:14px;font-weight:600}
+#used{float:right;color:#ffda86}
+#track{height:5px;background:#34394a;border-radius:9px;margin:10px 0}
+#bar{background:#ffce77;height:100%;border-radius:inherit}
+#rules,.hint{color:#b6bdd5;font-size:13px;line-height:1.4;font-weight:400}
+#items h3{margin:22px 0 4px;font-size:18px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.tile{height:auto;flex-direction:column;padding:10px 4px;background:#1b2031;border:1px solid transparent;border-radius:16px;font-size:12px;line-height:1.23;gap:6px;justify-content:flex-start;overflow-wrap:anywhere}
+.tile small{font-size:11px;margin-top:auto}
+.portrait{display:block;width:min(100%,90px);aspect-ratio:1;border-radius:50%}
+.tile:disabled{cursor:default;color:#b6bdd5;background:#151927}
+.tile:disabled .portrait{filter:grayscale(.78);opacity:.53}
+.tile.selected,.tile.claim{border-color:#ffcf7e;background:#2c251f}
+.tile.selected small,.tile.claim small,.tile small[data-new]{color:#ffda86}
+@media(max-height:720px){section{padding:4px 0}#collection{margin-top:10px;height:42px}.row{margin-top:12px}}
+@media(max-height:570px){#stage{--d:24vh}#flip{height:44px}main{padding-top:10px;padding-bottom:8px}}

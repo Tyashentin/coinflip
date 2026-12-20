@@ -39,6 +39,7 @@ b{color:white;margin-left:6px}
 #share{margin:0 auto;background:none}
 @media(max-height:650px){section{padding:8px 0}.row{margin-top:10px}#stage{--d:min(52vw,28vh)}#flip{height:50px}}
 </style>
+<link rel="stylesheet" href="skins.css?v=13">
 <script src="https://telegram.org/js/telegram-web-app.js?59" async></script>
 <main>
 <header><strong>Coin<span>Flip</span></strong>
@@ -49,8 +50,19 @@ b{color:white;margin-left:6px}
 <button id="stage"><span id="shadow"></span><span id="coin"></span></button>
 <button id="flip"></button>
 <div class="row"><span><span id="heads"></span><b>0</b></span>·<span><span id="tails"></span><b>0</b></span></div>
+<button id="collection" aria-haspopup="dialog">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="10" r="7"/><path d="M9 7v6m-2-4 2-2M8 18a7 7 0 1 0 9-10"/></svg>
+<span id="collectionTitle"></span><span id="owned"></span><span id="notice" aria-live="polite"></span></button>
 </section>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M3 10 21 3l-5 18-5-7-8-4Zm8 4L21 3"/></svg><span></span></button>
 </main>
-<script src="app.js?v=12"></script>
+<dialog id="album" aria-labelledby="albumName">
+<header><h2 id="albumName"></h2><span id="albumCount"></span><button id="exit" autofocus>×</button></header>
+<div id="progress"><span id="attempts"></span><span id="used"></span>
+<div id="track"><div id="bar"></div></div><div id="rules"></div></div>
+<div id="items"></div>
+</dialog>
+<script src="collection.js?v=13"></script>
+<script src="wardrobe.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </html>

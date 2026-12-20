@@ -237,6 +237,7 @@ function render(){
   $("#heads").textContent = w[0];
   $("#tails").textContent = w[1];
   $("#lang").textContent = language === "ru" ? "EN" : "RU";
+  $("#share").textContent = w[6];
   $("#flip").textContent = w[5];
   $("#stage").ariaLabel = w[5];
   $("#sound").ariaLabel = w[7];
@@ -503,6 +504,18 @@ async function flip(){
   }
 }
 $("#stage").onclick = $("#flip").onclick = flip;
+$("#share").onclick = async ()=>{
+  const url="https://t.me/FlipMyCoinBot?startapp";
+  const link="https://t.me/share/url?url="+encodeURIComponent(url)+"&text=CoinFlip";
+  if(tg?.openTelegramLink){
+    try {await tg.openTelegramLink(link);return;}catch{}
+  }
+  if(navigator.share){
+    try {await navigator.share({title:"CoinFlip",url});return;}
+    catch(e){if(e.name==="AbortError")return;}
+  }
+  window.open(link,"_blank","noopener");
+};
 const adStatus = "qa-disabled";
 document.addEventListener("visibilitychange",()=>{if(document.hidden)mute();logQA(document.hidden ? "hidden" : "visible");});
 

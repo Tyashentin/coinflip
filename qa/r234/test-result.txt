@@ -1,30 +1,31 @@
-✔ catalog 15/18 exact IDs and no duplicates (2.113949ms)
-✔ R1 migration keeps IDs, chosen coin, today's attempts, first meme guarantee (1.722208ms)
-✔ base 15 and experimental 18 cap plus backward clock (22.657643ms)
-✔ metals at 2 and 15, first meme at four attempts (0.922752ms)
-✔ 45th subsequent miss guarantees unique meme; prior full set reset (0.305801ms)
-✔ hero series not active at 15; at 18 precisely 0.45%, 180th reserve choice (0.763903ms)
-✔ hero guarantee mid bonus processes remainder only after choice (0.529048ms)
-✔ hero probability threshold exact and no duplicates independent of meme (15.47042ms)
-✔ postcard first actual result, cancellation, rolling 24h, no duplicate (0.604982ms)
-✔ ad one request/day incl cancel and no fill; preview isn't ownership (0.507266ms)
-✔ demo purchases idempotent, refund, cancellation, restore, actor isolation (0.432152ms)
-✔ guest confirmation separate, forwarding rejected, three flips, owner rights unchanged (0.590651ms)
-✔ guest expiry, decline, three slots, revocation, cooldown (0.389047ms)
-✔ comparison never fabricates revenue or D7 for absent data (0.19895ms)
-✔ ad policy alternatives isolated, unlock suppresses all and no carryover (0.22545ms)
-✔ free same-account snapshot union preserves opened IDs and never sums counters (0.473874ms)
-✔ three heroine badge needs three different days (0.255937ms)
-✔ runtime starts, migrates R1 read-only, flips and expands with account isolation (18.020738ms)
-✔ lab click purchase, duplicate, restore/refund, guest and ad mock (17.159669ms)
-✔ full catalog upgrade from existing 15-slot QA save and preview toss uses chosen skin without persisting it (78.024775ms)
-✔ original atlas manifest maps all nine meme pairs and clearly marks missing originals (2.281963ms)
-✔ Both face nodes follow preview through a flip, then restore the owned selection (5.781873ms)
-ℹ tests 22
+✔ catalog 15/18 exact IDs and no duplicates (2.284677ms)
+✔ R1 migration keeps IDs, chosen coin, today's attempts, first meme guarantee (1.730531ms)
+✔ base 15 and experimental 18 cap plus backward clock (17.516016ms)
+✔ metals at 2 and 15, first meme at four attempts (1.018156ms)
+✔ 45th subsequent miss guarantees unique meme; prior full set reset (0.375817ms)
+✔ hero series not active at 15; at 18 precisely 0.45%, 180th reserve choice (0.568668ms)
+✔ hero guarantee mid bonus processes remainder only after choice (0.529379ms)
+✔ hero probability threshold exact and no duplicates independent of meme (11.665019ms)
+✔ postcard first actual result, cancellation, rolling 24h, no duplicate (0.516018ms)
+✔ ad one request/day incl cancel and no fill; preview isn't ownership (0.5969ms)
+✔ demo purchases idempotent, refund, cancellation, restore, actor isolation (0.421075ms)
+✔ guest confirmation separate, forwarding rejected, three flips, owner rights unchanged (0.441135ms)
+✔ guest expiry, decline, three slots, revocation, cooldown (0.357098ms)
+✔ comparison never fabricates revenue or D7 for absent data (0.176957ms)
+✔ ad policy alternatives isolated, unlock suppresses all and no carryover (0.169506ms)
+✔ free same-account snapshot union preserves opened IDs and never sums counters (0.387624ms)
+✔ three heroine badge needs three different days (0.280103ms)
+✔ runtime starts, migrates R1 read-only, flips and expands with account isolation (15.077588ms)
+✔ lab click purchase, duplicate, restore/refund, guest and ad mock (14.896864ms)
+✔ full catalog upgrade from existing 15-slot QA save and preview toss uses chosen skin without persisting it (44.348679ms)
+✔ original atlas manifest maps all nine meme pairs and clearly marks missing originals (5.290502ms)
+✔ Both face nodes follow preview through a flip, then restore the owned selection (8.134978ms)
+✔ Share opens the bot link composer only on user action, without sending (2.609998ms)
+ℹ tests 23
 ℹ suites 0
-ℹ pass 22
+ℹ pass 23
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 242.029216
+ℹ duration_ms 233.387993

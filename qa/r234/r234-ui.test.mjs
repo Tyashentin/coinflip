@@ -85,3 +85,14 @@ test("Both face nodes follow preview through a flip, then restore the owned sele
  }
  p.get("#preview-exit").onclick();assert.deepEqual(faces(),gold);
 });
+
+test("Share opens the bot link composer only on user action, without sending",async()=>{
+ const p=launch(new Map(),44),links=[];
+ p.ctx.Telegram.WebApp.openTelegramLink=url=>links.push(url);
+ assert.equal(links.length,0);
+ assert.equal(p.get("#share").textContent,"Поделиться");
+ await p.get("#share").onclick();
+ assert.equal(links.length,1);
+ assert.equal(new URL(links[0]).searchParams.get("url"),"https://t.me/FlipMyCoinBot?startapp");
+ p.get("#lang").onclick();assert.equal(p.get("#share").textContent,"Share");
+});

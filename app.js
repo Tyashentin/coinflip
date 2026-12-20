@@ -1,28 +1,30 @@
-const appLink = "https://t.me/FlipMyCoinBot?startapp";
 // Только память текущей страницы. Время от начала навигации.
 const events = [];
 let firstResultMs = null, lastResultMs = null;
 let gaps = 0, gapMs = 0, ignored = 0, interrupted = 0;
-const days = {};
+const days = {}, coinDays = {};
 function report(){
   const platform = ["android","ios","tdesktop","macos","weba","webk"].includes(tg?.platform)
     ? tg.platform : tg ? "other" : "browser";
-  return {version:14, variant:"qa", platform, source:tg ? "telegram" : "browser",
+  return {version:17, variant:"r1-qa", build:qaBuild, platform, source:tg ? "telegram" : "browser",
     openedUTC:new Date(performance.timeOrigin).toISOString().slice(0,10),
     elapsedMs:Math.round(performance.now()), firstResultMs,
-    completed:counts[0]+counts[1], days:{...days}, ignored, interrupted, gaps, gapMs};
+    completed:counts[0]+counts[1], days:{...days}, coinDays:Object.fromEntries(Object.entries(coinDays).map(([d,c])=>[d,{...c}])), ignored, interrupted, gaps, gapMs};
 }
-function logQA(event){
+function logQA(event,completedAt){
   if(!qaMode) return;
-  try { recordEvent(event); } catch { /* Диагностика не блокирует бросок. */ }
+  try { recordEvent(event,completedAt); } catch { /* Диагностика не блокирует бросок. */ }
 }
-function recordEvent(event){
+function recordEvent(event,completedAt=Date.now()){
   const ms = Math.round(performance.now());
   if(event === "flip_result" && firstResultMs === null) firstResultMs = ms;
   if(event==="flip_result"){
     lastResultMs=ms;
-    const day=new Date(Date.now()).toISOString().slice(0,10);
+    const day=new Date(completedAt).toISOString().slice(0,10);
     days[day]=(days[day]||0)+1;
+    const skin=pilot && ["goose","cat"].includes(coin.dataset.skin)?coin.dataset.skin:"gold";
+    const row=coinDays[day]??(coinDays[day]={gold:0,goose:0,cat:0});
+    row[skin]++;
   }
   if(event==="flip_start" && lastResultMs!==null){
     gaps++;
@@ -41,22 +43,222 @@ const words = {
   ru:["Орёл","Решка","Орёл или решка?","Монета в воздухе…","Шансы равны • 50 / 50","Подбросить","Поделиться","Звук","Сначала опубликуйте приложение или укажите ссылку в app.js"],
   en:["Heads","Tails","Heads or tails?","Flipping…","Equal odds • 50 / 50","Flip coin","Share","Sound","Publish the app or set its link in app.js first"]
 };
-let language = String(navigator.language || "ru").startsWith("ru") ? "ru" : "en";
+let language = navigator.language.startsWith("ru") ? "ru" : "en";
 let result = 2, busy = false, enabled = true, audio, tg, manual = false;
 const counts = [0,0];
 
+const pilot = true;
+const skins=[
+  ["gold","Золото","Gold","#ffd47c"],
+  ["goose","Гусь-арбитр","Referee Goose","#7de9cb"],
+  ["cat","Кот-протест","Protest Cat","#ffac87"]
+];
+// The supplied 1024 × 1536 sheet has Yes on the left and No on the right.
+const artBoxes=Object.freeze({
+  goose:Object.freeze(["24 5 488 491","512 5 488 491"]),
+  cat:Object.freeze(["20 986 490 504","512 986 490 504"])
+});
+function medallion(id,back=false){
+  const box=artBoxes[id]?.[back?1:0];
+  if(!box) throw Error("Unknown artwork");
+  return '<svg viewBox="'+box+'" preserveAspectRatio="none" aria-hidden="true" style="width:100%;height:100%;margin:0;border-radius:50%;overflow:hidden;filter:none"><image href="skins/1.webp" width="1024" height="1536"/></svg>';
+}
+function progress(state,day,random){
+  if(state.unlocked.length===3) return;
+  if(state.day && day<state.day) return;
+  if(state.day!==day){state.day=day;state.used=0;}
+  if(state.used>=12) return;
+  const tries=++state.used===3?4:1;
+  for(let i=0;i<tries && state.unlocked.length<3;i++){
+    state.step++;
+    if(state.unlocked.length===1 ? state.step>=4 : state.step>=45 || random()<.03){
+      const id=state.unlocked.length===1?(random()<.5?"goose":"cat"):state.unlocked.includes("cat")?"goose":"cat";
+      state.unlocked.push(id);
+      state.step=0;
+    }
+  }
+}
+function randomReward(){return crypto.getRandomValues(new Uint32Array(1))[0]/4294967296;}
+let album,albumKey,volatile=false, sheetImage, sheetFailed=false;
+function ensureSheet(){
+  if(sheetImage || sheetFailed) return;
+  sheetImage=new Image();
+  sheetImage.onerror=()=>{sheetFailed=true;paint();render();};
+  sheetImage.src="skins/1.webp";
+}
+const unsavedAlbums=new Map();
+let readBlocked=false;
+function currentAlbumKey(){
+  const sdk=window.Telegram?.WebApp;
+  const id=sdk?.initDataUnsafe?.user?.id;
+  if(typeof sdk?.initData==="string" && sdk.initData.length &&
+      Number.isSafeInteger(id) && id>0) return "coinflip.r1.qa.v1."+id;
+  if(sdk && (sdk.initData || (sdk.platform && sdk.platform!=="unknown"))) return null;
+  return "coinflip.r1.qa.v1.local";
+}
+function loadAlbum(key){
+  albumKey=key;
+  volatile=key===null;
+  readBlocked=false;
+  album={selected:"gold",unlocked:["gold"],day:"",used:0,step:0};
+  const unsaved=unsavedAlbums.get(key);
+  if(unsaved){
+    album=unsaved.album;
+    readBlocked=unsaved.readBlocked;
+    volatile=true;
+  }else if(key!==null)try{
+    const a=JSON.parse(localStorage.getItem(key));
+    if(a!==null){
+      const owns=a && Array.isArray(a.unlocked) && a.unlocked[0]==="gold" &&
+        a.unlocked.every(id=>skins.some(s=>s[0]===id)) && new Set(a.unlocked).size===a.unlocked.length;
+      const validDate=typeof a?.day==="string" && (a.day==="" ||
+        (/^\d{4}-\d{2}-\d{2}$/.test(a.day) && Number.isFinite(Date.parse(a.day+"T00:00:00Z")) &&
+        new Date(a.day+"T00:00:00Z").toISOString().slice(0,10)===a.day));
+      const maxStep=owns?(a.unlocked.length===1?3:a.unlocked.length===2?44:0):0;
+      const validUsed=Number.isInteger(a?.used)&&a.used>=0&&a.used<=12;
+      const validStep=Number.isInteger(a?.step)&&a.step>=0&&a.step<=maxStep;
+      if(owns && a.unlocked.includes(a.selected) && validDate && validUsed && validStep &&
+        (a.day!=="" || (a.used===0&&a.step===0))) album=a;
+      else{
+        // Keep malformed storage untouched; salvage only valid known rights in memory.
+        readBlocked=true;volatile=true;
+        if(owns)album={selected:a.unlocked.includes(a.selected)?a.selected:"gold",unlocked:a.unlocked,
+          day:new Date().toISOString().slice(0,10),used:12,step:validStep?a.step:0};
+      }
+    }
+  }catch{volatile=true;readBlocked=true;}
+  paint();
+}
+function saveAlbum(){
+  if(albumKey===null) return;
+  try{
+    if(readBlocked) throw Error("Storage read unavailable");
+    localStorage.setItem(albumKey,JSON.stringify(album));
+    unsavedAlbums.delete(albumKey);
+    volatile=false;
+  }catch{
+    volatile=true;
+    unsavedAlbums.set(albumKey,{album,readBlocked});
+  }
+}
+function syncAlbumIdentity(){
+  if(busy) return false; // A completed toss belongs to its start context.
+  const key=currentAlbumKey();
+  if(album && key===albumKey) return false;
+  if($("#sheet").open) $("#sheet").close();
+  loadAlbum(key);
+  return true;
+}
+function paint(){
+  coin.style.transform=pose(result===1?193:13,-12,0);
+  const visibleSkin=sheetFailed?"gold":album.selected;
+  if(visibleSkin!=="gold")ensureSheet();
+  coin.dataset.skin=visibleSkin;
+  coin.querySelectorAll(".face").forEach((node,i)=>{
+    if(!node.original) node.original=node.firstElementChild.cloneNode(true);
+    node.firstElementChild.outerHTML=visibleSkin==="gold"?node.original.outerHTML:medallion(visibleSkin,i);
+
+  });
+}
+function drawAlbum(){
+  const ru=language==="ru", n=album.unlocked.length;
+  $("#album").textContent=(ru?"Коллекция":"Collection")+"  "+n+"/3";
+  $("#album").disabled=busy;
+  $("#albumTitle").textContent=ru?"Мои монеты":"My coins";
+  $("#close").ariaLabel=ru?"Закрыть":"Close";
+  updateTracker(ru,n);
+  if(!$("#sheet").open) return;
+  const list=$("#choices");
+  list.replaceChildren();
+  for(const [id,r,e,color] of skins){
+    const button=document.createElement("button");
+    const owned=album.unlocked.includes(id),active=id===album.selected;
+    button.disabled=sheetFailed && id!=="gold";
+    button.className=active?"chosen":"";
+    button.style.setProperty("--accent",color);
+    const icon=eagle;
+    button.innerHTML='<svg viewBox="30 30 140 140" aria-hidden="true"><circle cx="100" cy="100" r="66" fill="'+color+'" stroke="#fff0bc" stroke-width="4"/>'+icon+'</svg><span>'+(ru?r:e)+'</span><small>'+(active?(ru?"Выбрано":"Selected"):owned?(ru?"Выбрать":"Use"):(ru?"Примерить":"Try on"))+'</small>';
+    if(id!=="gold" && !sheetFailed){
+      const preview=document.createElement("span");
+      preview.style.cssText="width:52px;height:52px;flex:none";
+      preview.innerHTML=medallion(id);
+      button.firstElementChild.replaceWith(preview);
+    }
+    const owner=albumKey;
+    button.onclick=()=>{
+      if(busy || (sheetFailed && id!=="gold"))return;
+      init();
+      if(owner!==albumKey)return;
+      if(!owned){
+        const previous=album.selected;
+        album.selected=id;paint();album.selected=previous;
+        $("h1").textContent=ru?"Примерка":"Preview";
+        coin.style.transform=pose(13,-12,0);
+        setTimeout(()=>{
+          if(!busy && coin.dataset.skin!==album.selected && coin.dataset.skin===id){
+            coin.style.transform=pose(193,-12,0);
+          }
+        },1200);
+        setTimeout(()=>{
+          if(!busy && coin.dataset.skin!==album.selected && coin.dataset.skin===id){
+            paint();coin.style.transform=pose(result===1?193:13,-12,0);render();
+          }
+        },2500);
+        $("#sheet").close();
+        $("p").textContent=ru?"Обе стороны · без броска":"Both sides · no flip";
+        return;
+      }
+      album.selected=id;saveAlbum();paint();$("#sheet").close();render();
+    };
+    list.append(button);
+  }
+}
+function updateTracker(ru,n){
+  const goal=n===1?4:45;
+  const day=new Date().toISOString().slice(0,10);
+  const clockBehind=Boolean(album.day && day<album.day);
+  const today=album.day===day?album.used:0;
+  const earned=today+(today>=3?3:0);
+  const label=n===3?(ru?"Коллекция собрана":"Collection complete"):
+    (ru?"До гарантии осталось — ":"Attempts until guaranteed unlock · ")+(goal-album.step);
+  $("#goal").textContent=label;
+  $("#meter").max=n===3?3:goal;
+  $("#meter").value=n===3?3:album.step;
+  $("#meter").setAttribute("aria-label",label);
+  $("#daily").textContent=n===3?(ru?"Открыты все 3 монеты":"All 3 coins unlocked"):
+    clockBehind?(ru?"Попытки приостановлены до ":"Attempts paused until ")+album.day+" UTC":
+    (ru?"Попытки сегодня · ":"Attempts today · ")+earned+"/15";
+  $("#rules").textContent=(n===3?"":
+    (n===2?(ru?"Шанс за попытку — 3%. ":"3% chance per attempt. "):"")+
+    (clockBehind?(ru?"Дата устройства раньше сохранённой. Броски без ограничений.":"Device date is earlier than the saved date. Keep flipping for free."):today===12?(ru?"Новые попытки в 00:00 UTC. Броски без ограничений.":"Attempts reset at 00:00 UTC. Keep flipping for free."):
+    (ru?"Первые 12 бросков дня дают по попытке. За третий ещё +3. Сброс в 00:00 UTC.":"One attempt per flip for the first 12 flips. Flip three adds 3 extra. Resets at 00:00 UTC.")))+
+    (albumKey===null?(ru?" Аккаунт не определён; открытия этой сессии не переносятся.":" Account unknown; session unlocks will not transfer."):volatile?(ru?" Прогресс только в этой вкладке.":" Session only."):"")+
+    (sheetFailed?(ru?" Оформление недоступно; золото и открытия сохранены.":" Artwork unavailable; gold and unlocks preserved."):"");
+}
+function reward(completedAt){
+  const before=album.unlocked.length;
+  progress(album,new Date(completedAt).toISOString().slice(0,10),randomReward);
+  saveAlbum();drawAlbum();
+  if(album.unlocked.length>before){
+    const names=skins.filter(s=>album.unlocked.slice(before).includes(s[0])).map(s=>s[language==="ru"?1:2]);
+    $("p").textContent=(language==="ru"?"Открыто · ":"Unlocked · ")+names.join(", ");
+  }
+}
+
 function render(){
+  if(pilot && album) $("#album").disabled=busy;
+  if(pilot && album && !busy) drawAlbum();
   const w = words[language];
   document.documentElement.lang = language;
   if(qaMode) $("#export").textContent = language==="ru" ? "Скачать отчёт QA" : "Download QA report";
-  $("h1").textContent = w[busy ? 3 : result];
+  const sideLabel=pilot && !busy && result<2 && ["goose","cat"].includes(coin.dataset.skin) ? (language==="ru"?(result?"Нет":"Да"):(result?"No":"Yes")) : "";
+  $("h1").textContent = w[busy ? 3 : result]+(sideLabel?" · "+sideLabel:"");
   $("p").textContent = w[4];
   $("#heads").textContent = w[0];
   $("#tails").textContent = w[1];
   $("#lang").textContent = language === "ru" ? "EN" : "RU";
   $("#flip").textContent = w[5];
   $("#stage").ariaLabel = w[5];
-  $("#share span").textContent = w[6];
   $("#sound").ariaLabel = w[7];
   $("#sound").setAttribute("aria-pressed", enabled);
   document.querySelectorAll("b").forEach((el,n)=>el.textContent=counts[n]);
@@ -109,8 +311,10 @@ const settleTime = contacts[contacts.length-1][0];
 let speaker;
 function mute(){
   if(!speaker) return;
-  speaker.gain.setTargetAtTime(0,audio.currentTime,.002);
+  const previous=speaker;
   speaker=null;
+  try { previous.gain.setTargetAtTime(0,audio.currentTime,.002); }
+  catch { try {previous.disconnect();}catch{} }
 }
 
 // Короткая атака передаёт фактуру поверхности, резонансы — материал монеты.
@@ -182,7 +386,30 @@ function playRecording(ctx,output,at,launch,short){
   source.start(at,launch ? 0 : .5,launch ? .48 : short ? .13 : .60);
 }
 
+// Short synthesized calls, routed through the same mute bus as gold.
+function callSound(ctx,output,at,id,short){
+  const goose=id==="goose";
+  const duration=short ? .11 : goose ? .13 : .32;
+  for(let i=0;i<(goose&&!short?2:1);i++){
+    const start=at+.17*i;
+    const tone=ctx.createOscillator(),gain=ctx.createGain();
+    tone.type=goose?"triangle":"sine";
+    tone.frequency.setValueAtTime(goose?390:530,start);
+    tone.frequency.exponentialRampToValueAtTime(goose?530-i*70:890,start+duration*.3);
+    tone.frequency.exponentialRampToValueAtTime(goose?275:410,start+duration);
+    gain.gain.setValueAtTime(0,start);
+    gain.gain.linearRampToValueAtTime(short ? .045 : .09,start+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+    tone.connect(gain).connect(output);
+    tone.start(start);tone.stop(start+duration);
+  }
+}
 function playCoin(ctx,output,at,launch,short){
+  if(pilot && !launch && coin.dataset.skin!=="gold"){
+    strike(ctx,output,at,.45,.12,false);
+    callSound(ctx,output,at+.035,coin.dataset.skin,short);
+    return;
+  }
   if(recording) return playRecording(ctx,output,at,launch,short);
   if(launch){
     strike(ctx,output,at,.34,.09,true);
@@ -202,6 +429,7 @@ function feedback(event,short=false){
     else navigator.vibrate?.(launch?10:25);
   } catch {}
   if(!enabled || document.hidden) return;
+  if(!launch && short && speaker) mute(); // rapid reduced-motion land: fade launch bus
   try {
     audio ??= new (window.AudioContext || window.webkitAudioContext)();
     audio.resume().catch(()=>{});
@@ -249,6 +477,9 @@ async function motion(duration, sample){
 
 async function flip(){
   if(busy){ logQA("tap_ignored"); return; }
+  init();
+  if(pilot && !$("#album").hidden && coin.dataset.skin!==album.selected) paint();
+  if(pilot && speaker) mute();
   logQA("flip_start");
   const next = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
   const start = result===1 ? 180 : 0;
@@ -276,52 +507,48 @@ async function flip(){
     console.warn("Animation interrupted",error);
   } finally {
     coin.style.transform=pose(next*180+13,-12,0);
+    const completedAt=Date.now();
     result=next;
     counts[next]++;
     busy=false;
     render();
-    logQA("flip_result");
+    logQA("flip_result",completedAt);
+    if(pilot) reward(completedAt);
+    if(sheetFailed)paint();
+    init();
   }
 }
 $("#stage").onclick = $("#flip").onclick = flip;
-$("#share").onclick = async ()=>{
-  const url = appLink || (location.protocol==="https:" ? location.origin+location.pathname : "");
-  if(!url) return alert(words[language][8]);
-  const link="https://t.me/share/url?url="+encodeURIComponent(url)+"&text=CoinFlip";
-  if(tg?.openTelegramLink){
-    try { await tg.openTelegramLink(link); return; } catch {}
-  }
-  if(navigator.share){
-    try {await navigator.share({title:"CoinFlip",url}); return}
-    catch(e){if(e.name==="AbortError") return}
-  }
-  window.open(link,"_blank","noopener");
-};
 const adStatus = "qa-disabled";
-document.addEventListener("visibilitychange",()=>logQA(document.hidden ? "hidden" : "visible"));
+document.addEventListener("visibilitychange",()=>{if(document.hidden)mute();logQA(document.hidden ? "hidden" : "visible");});
 
 function init(){
-  window.CoinFlipBoot.ready();
-  try {
-    const sdk=window.Telegram?.WebApp;
-    if(tg || !sdk || sdk.platform==="unknown" && !sdk.initData) return;
+  const sdk=window.Telegram?.WebApp;
+  const changed=pilot && syncAlbumIdentity();
+  if(sdk && (sdk.platform!=="unknown" || sdk.initData) && tg!==sdk){
     tg=sdk;
-    if(!manual && typeof tg.initDataUnsafe?.user?.language_code==="string")
-      language=tg.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
-    if(tg.initDataUnsafe?.start_param === "qa") enableQA();
-    render();
+    if(!manual && typeof sdk.initDataUnsafe?.user?.language_code==="string")
+      language=sdk.initDataUnsafe.user.language_code.startsWith("ru")?"ru":"en";
+    try { tg.ready(); } catch {}
     try { tg.expand(); } catch {}
-  } catch(error){console.warn("Telegram initialization unavailable",error);}
+    render();
+  }else if(changed) render();
+}
+if(pilot){
+  syncAlbumIdentity();
+  $("#album").hidden=false;
+  $("#album").onclick=()=>{if(!busy){init();ensureSheet();paint();$("#sheet").showModal();render();}};
+  $("#close").onclick=()=>$("#sheet").close();
 }
 render();
 init();
 document.querySelector('script[src*="telegram.org/js/"]')?.addEventListener("load",init);
+window.addEventListener("focus",init);
+window.addEventListener("pageshow",init);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)init();});
 
-// Opt-in QA: reports stay local and do not collect identifiers.
-function enableQA(){
-  if(window.__coinflipQA) return;
-  qaMode=true;
-  render();
+// QA hooks are available only in the explicit ?qa=1 mode and never send data.
+if(qaMode){
   logQA("app_open");
   $("#export").hidden=false;
   $("#export").onclick=()=>{
@@ -340,7 +567,7 @@ function enableQA(){
     value:Object.freeze({
       state:()=>Object.freeze({
         result, busy, counts:[...counts], language, soundEnabled:enabled,
-        ads:adStatus, qaMode, firstResultMs, version:14
+        ads:adStatus, qaMode, firstResultMs, version:17
       }),
       report,
       events:()=>events.slice(),
@@ -348,6 +575,3 @@ function enableQA(){
     })
   });
 }
-
-if(qaMode) enableQA();
-window.CoinFlipBoot.done();

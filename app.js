@@ -53,13 +53,13 @@ const skins=E.CATALOG;
 const tr=(ru,en)=>language==="ru"?ru:en;
 const name=id=>E.byId(id)?.[language==="ru"?1:2]??id;
 // Exact original meme atlas cells. The other slots have no verified original yet.
-const top=Object.freeze(["24 5 488 491","512 5 488 491"]);
+const atlasTop=Object.freeze(["24 5 488 491","512 5 488 491"]);
 const middle=Object.freeze(["24 493 488 495","512 493 488 495"]);
 const bottom=Object.freeze(["20 986 492 504","512 986 492 504"]);
 const artManifest=Object.freeze({
- goose:{file:"skins/1.webp",boxes:top}, "67":{file:"skins/1.webp",boxes:middle},cat:{file:"skins/1.webp",boxes:bottom},
- waited:{file:"skins/2.webp",boxes:top},gigachad:{file:"skins/2.webp",boxes:middle},capybara:{file:"skins/2.webp",boxes:bottom},
- raccoon:{file:"skins/4.webp",boxes:top},neuron:{file:"skins/4.webp",boxes:middle},stone:{file:"skins/4.webp",boxes:bottom}
+ goose:{file:"skins/1.webp",boxes:atlasTop}, "67":{file:"skins/1.webp",boxes:middle},cat:{file:"skins/1.webp",boxes:bottom},
+ waited:{file:"skins/2.webp",boxes:atlasTop},gigachad:{file:"skins/2.webp",boxes:middle},capybara:{file:"skins/2.webp",boxes:bottom},
+ raccoon:{file:"skins/4.webp",boxes:atlasTop},neuron:{file:"skins/4.webp",boxes:middle},stone:{file:"skins/4.webp",boxes:bottom}
 });
 const originalArt=id=>id==="gold"||Boolean(artManifest[id]);
 const sheets=new Map(),failedSheets=new Set();
